@@ -3,9 +3,11 @@
 <package format="3">
   <name>hydrone_core</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Utilidades de FSM agnosticas (Hydrone).</description>
   <maintainer email="alinetimm1510@gmail.com">aline</maintainer>
-  <license>TODO: License declaration</license>
+  <license>MIT</license>
+
+  <depend>rclpy</depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
