@@ -1,0 +1,14 @@
+Entrar no container:
+docker run -it --rm --name biguasim_run \
+  --privileged --net=host --ipc=host \
+  --gpus=all --runtime=nvidia \
+  -v /tmp/.X11-unix:/tmp/.X11-unix \
+  -v $XAUTHORITY:/root/.Xauthority \
+  -v ~/hydrone_ws:/home/user/workspace \
+  -v $HOME/.local/share/biguasim:/home/user/.local/share/biguasim \
+  -e DISPLAY=$DISPLAY \
+  -e XAUTHORITY=/root/.Xauthority \
+  -e NVIDIA_VISIBLE_DEVICES=all \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,graphics,utility \
+  -e QT_X11_NO_MITSHM=1 \
+  biguasim:latest

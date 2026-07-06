@@ -1,0 +1,10 @@
+float64 target_x
+float64 target_y
+float64 target_z
+---
+bool path_is_done
+float64 final_x
+float64 final_y
+float64 final_z
+---
+float64 distance_remaining
