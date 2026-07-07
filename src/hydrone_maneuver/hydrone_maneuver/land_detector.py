@@ -17,9 +17,14 @@ class LandDetector(Node):
     def __init__(self) -> None:
         super().__init__('land_detector')
 
+        # Calibrado em ~/hydrone_ws/tuning/ (tuning set: 13 ciclos de hover +
+        # 3 pousos reais completos). tau_u=0.10 (default antigo) media
+        # ~2.5-2.75s de latencia (so disparava apos o auto-disarm do
+        # ArduPilot); tau_u=0.30 dispara ~1.0-1.1s apos o toque real, sem
+        # falso positivo em nenhum dos casos observados.
         self.declare_parameter('window_n', 40)
-        self.declare_parameter('tau_sigma', 0.15)
-        self.declare_parameter('tau_u', 0.10)
+        self.declare_parameter('tau_sigma', 0.20)
+        self.declare_parameter('tau_u', 0.30)
         self.declare_parameter('t_settle', 1.0)
 
         self.N = int(self.get_parameter('window_n').value)
