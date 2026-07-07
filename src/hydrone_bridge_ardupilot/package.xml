@@ -3,7 +3,7 @@
 <package format="3">
   <name>hydrone_bridge_ardupilot</name>
   <version>0.0.0</version>
-  <description>Camada 1: ponte ArduPilot (MAVROS).</description>
+  <description>Camada 1: ponte ArduPilot (pymavlink direto, sem MAVROS).</description>
   <maintainer email="alinetimm1510@gmail.com">aline</maintainer>
   <license>MIT</license>
 
@@ -12,7 +12,7 @@
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
-  <depend>mavros_msgs</depend>
+  <exec_depend>python3-pymavlink</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
