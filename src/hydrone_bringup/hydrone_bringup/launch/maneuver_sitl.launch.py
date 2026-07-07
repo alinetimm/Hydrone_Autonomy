@@ -13,4 +13,6 @@ def generate_launch_description():
         Node(package='hydrone_maneuver', executable='fsm_maneuver',
              name='fsm_maneuver', output='screen',
              parameters=[{'target_alt': 2.0, 'hover_s': 5.0}]),
+        Node(package='hydrone_maneuver', executable='data_logger',
+             name='data_logger', output='screen'),
     ])

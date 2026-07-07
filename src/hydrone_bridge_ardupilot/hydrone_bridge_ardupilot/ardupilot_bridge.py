@@ -26,6 +26,9 @@ _STREAM_RATES_HZ = (
     (mavutil.mavlink.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 50.0),
     (mavutil.mavlink.MAVLINK_MSG_ID_SCALED_IMU, 50.0),
     (mavutil.mavlink.MAVLINK_MSG_ID_SERVO_OUTPUT_RAW, 20.0),
+    # HEARTBEAT no default (~1Hz) é grosso demais para capturar ciclos rápidos
+    # de arm/disarm; sem isso /hydrone/armed pode perder janelas de desarme.
+    (mavutil.mavlink.MAVLINK_MSG_ID_HEARTBEAT, 10.0),
 )
 
 
