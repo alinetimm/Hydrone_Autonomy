@@ -64,6 +64,7 @@ class FSMManeuver(Node):
         self.pub_mode = self.create_publisher(String, '/hydrone/cmd/mode', 10)
         self.pub_takeoff = self.create_publisher(Float32, '/hydrone/cmd/takeoff', 10)
         self.pub_land = self.create_publisher(Bool, '/hydrone/cmd/land', 10)
+        self.pub_state = self.create_publisher(String, '/hydrone/fsm_state', 10)
 
         self.estado = Estado.DISARMED
         self._cmd_enviado = False
@@ -91,6 +92,7 @@ class FSMManeuver(Node):
         self.estado = novo
         self._cmd_enviado = False
         self.g_takeoff.reset()
+        self.pub_state.publish(String(data=novo.name))
 
     def _hold_setpoint(self, z: float) -> None:
         sp = PoseStamped()

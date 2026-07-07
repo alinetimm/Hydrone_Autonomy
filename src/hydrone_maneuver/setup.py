@@ -21,6 +21,7 @@ setup(
         'console_scripts': [
             'fsm_maneuver  = hydrone_maneuver.fsm_maneuver:main',
             'land_detector = hydrone_maneuver.land_detector:main',
+            'data_logger   = hydrone_maneuver.data_logger:main',
         ],
     },
 )

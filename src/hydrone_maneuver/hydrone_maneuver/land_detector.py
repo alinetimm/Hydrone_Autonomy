@@ -17,9 +17,14 @@ class LandDetector(Node):
     def __init__(self) -> None:
         super().__init__('land_detector')
 
+        # Calibrado em ~/hydrone_ws/tuning/ (tuning set: 13 ciclos de hover +
+        # 3 pousos reais completos). tau_u=0.10 (default antigo) media
+        # ~2.5-2.75s de latencia (so disparava apos o auto-disarm do
+        # ArduPilot); tau_u=0.30 dispara ~1.0-1.1s apos o toque real, sem
+        # falso positivo em nenhum dos casos observados.
         self.declare_parameter('window_n', 40)
-        self.declare_parameter('tau_sigma', 0.15)
-        self.declare_parameter('tau_u', 0.10)
+        self.declare_parameter('tau_sigma', 0.20)
+        self.declare_parameter('tau_u', 0.30)
         self.declare_parameter('t_settle', 1.0)
 
         self.N = int(self.get_parameter('window_n').value)
@@ -31,10 +36,12 @@ class LandDetector(Node):
         self._motor_mean = 1.0
         self._t_assentado = None
         self._detectado = False
+        self._armed = False
 
         self.sub_imu = self.create_subscription(Imu, '/hydrone/imu', self._imu_cb, 50)
         self.sub_motor = self.create_subscription(
             Float32MultiArray, '/hydrone/motor_out', self._motor_cb, 20)
+        self.sub_armed = self.create_subscription(Bool, '/hydrone/armed', self._armed_cb, 10)
         self.pub_land = self.create_publisher(Bool, '/hydrone/land_detected', 10)
 
         self.timer = self.create_timer(0.05, self._avaliar)
@@ -48,6 +55,13 @@ class LandDetector(Node):
     def _motor_cb(self, msg: Float32MultiArray) -> None:
         if msg.data:
             self._motor_mean = float(sum(msg.data) / len(msg.data))
+
+    def _armed_cb(self, msg: Bool) -> None:
+        if msg.data and not self._armed:
+            # novo ciclo de voo: rearma a detecção de pouso
+            self._detectado = False
+            self._t_assentado = None
+        self._armed = msg.data
 
     def _variancia_az(self) -> float | None:
         n = len(self._az)
