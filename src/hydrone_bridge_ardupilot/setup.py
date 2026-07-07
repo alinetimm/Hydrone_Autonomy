@@ -10,11 +10,11 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
     ],
-    install_requires=['setuptools'],
+    install_requires=['setuptools', 'pymavlink'],
     zip_safe=True,
     maintainer='aline',
     maintainer_email='alinetimm1510@gmail.com',
-    description='Camada 1: ponte ArduPilot (MAVROS) expondo o contrato normalizado.',
+    description='Camada 1: ponte ArduPilot (pymavlink direto) expondo o contrato normalizado.',
     license='MIT',
     extras_require={'test': ['pytest']},
     entry_points={
