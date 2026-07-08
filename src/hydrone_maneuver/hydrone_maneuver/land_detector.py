@@ -17,20 +17,23 @@ class LandDetector(Node):
     def __init__(self) -> None:
         super().__init__('land_detector')
 
-        # Calibrado em ~/hydrone_ws/tuning/ (tuning set: 13 ciclos de hover +
-        # 3 pousos reais completos). tau_u=0.10 (default antigo) media
-        # ~2.5-2.75s de latencia (so disparava apos o auto-disarm do
-        # ArduPilot); tau_u=0.30 dispara ~1.0-1.1s apos o toque real, sem
-        # falso positivo em nenhum dos casos observados.
+        # Calibrado em ~/hydrone_ws/tuning/ (13 ciclos de hover + 3 pousos
+        # reais completos em 2026-07-07; revalidado com 10 pousos reais
+        # independentes em 2026-07-08 -- mesmos valores, latencia
+        # ~1.35-1.43s apos o toque, zero falso positivo nos 10 runs).
+        # tau_u=0.10 (default antigo) media ~2.5-2.75s de latencia (so
+        # disparava apos o auto-disarm do ArduPilot).
         self.declare_parameter('window_n', 40)
         self.declare_parameter('tau_sigma', 0.20)
         self.declare_parameter('tau_u', 0.30)
         self.declare_parameter('t_settle', 1.0)
+        self.declare_parameter('n_motors', 4)
 
         self.N = int(self.get_parameter('window_n').value)
         self.tau_sigma = float(self.get_parameter('tau_sigma').value)
         self.tau_u = float(self.get_parameter('tau_u').value)
         self.t_settle = float(self.get_parameter('t_settle').value)
+        self.n_motors = int(self.get_parameter('n_motors').value)
 
         self._az = deque(maxlen=self.N)
         self._motor_mean = 1.0
@@ -54,7 +57,8 @@ class LandDetector(Node):
 
     def _motor_cb(self, msg: Float32MultiArray) -> None:
         if msg.data:
-            self._motor_mean = float(sum(msg.data) / len(msg.data))
+            active = list(msg.data[:self.n_motors])
+            self._motor_mean = float(sum(active) / len(active)) if active else 1.0
 
     def _armed_cb(self, msg: Bool) -> None:
         if msg.data and not self._armed:
@@ -87,6 +91,7 @@ class LandDetector(Node):
                     f'POUSO DETECTADO | var(az)={var:.4f} u_med={self._motor_mean:.3f}')
         else:
             self._t_assentado = None
+            self._detectado = False
 
         self.pub_land.publish(Bool(data=self._detectado))
 
