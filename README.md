@@ -1,122 +1,206 @@
-# Hydrone Mission Stack — FSM + Navegação + Simulação (ROS 2)
+# Hydrone Autonomy
 
-Sistema de execução de missão do **HyDrone** em ROS 2, integrando uma máquina de estados finitos (FSM) de alto nível, um servidor de navegação por *Actions*, a modelagem cinemática dos veículos (UAV/USV) e uma ponte com o simulador **BiguaSim** (Unreal Engine 5).
+Sistema de supervisão de autonomia do **Projeto Hydrone** (FINEP — FURG), um veículo híbrido aéreo-subaquático (HUAUV) operado em colaboração com uma base móvel de superfície (USV) para inspeção subsea e monitoramento ambiental.
 
-O caso de uso implementado é a missão de inspeção com detecção de boia: o veículo navega (COMMUTE), detecta o alvo via YOLO, voa até a região de interesse (ON_TARGET_ROI) e inicia a fase de descida/operação no alvo (IN_TARGET_POSITION).
+## Arquitetura de duas camadas
 
-## Arquitetura
+O repositório é organizado em duas camadas de autonomia que compartilham o mesmo contrato de mensagens ROS 2 e diferem no backend de simulação/voo:
 
-```
-┌─────────────────────┐        Action: NavigateToWaypoint        ┌──────────────────────────┐
-│ fsm_mission_planner │ ───────── Goal (x, y, z) ──────────────► │ action_server_controlador │
-│  (FSM da missão)    │ ◄──── Feedback (distance_remaining) ──── │  (controlador/navegação)  │
-│                     │ ◄──── Result (path_is_done) ──────────── │                          │
-└─────────────────────┘                                          └────────────┬─────────────┘
-                                                                              │ /UAV_01/odometria
-                                                                              │ /USV_01/odometria
-┌─────────────────────┐        /cmd_vel, /cmd_motores            ┌────────────▼─────────────┐
-│ modelagem_cinematica│ ◄──────────────────────────────────────► │    biguasim_bridge       │
-│ (nós dos veículos,  │                                          │ (ponte ROS 2 ↔ BiguaSim/ │
-│  6-DOF, 50 Hz)      │                                          │  Unreal Engine 5, 20 Hz) │
-└─────────────────────┘                                          └──────────────────────────┘
-```
-
-## Conteúdo do repositório
-
-| Arquivo | Descrição |
-|---|---|
-| `NavigateToWaypoint.action` | Interface de Action do ROS 2. **Goal:** `target_x/y/z` (float64). **Result:** `path_is_done` (bool), `final_x/y/z`. **Feedback:** `distance_remaining`. Deve residir no pacote de interfaces (`hydrone_interfaces/action/`). |
-| `fsm_mission_planner.py` | Nó da FSM de missão. Timer a 10 Hz avalia o estado atual e comanda transições: `COMMUTE → ON_TARGET_ROI → IN_TARGET_POSITION → RETURN_HOME`. Envia goals de navegação via `ActionClient` quando a boia é detectada. |
-| `action_server_controlador.py` | Nó `ActionServer` que executa a navegação até o waypoint recebido. Publica feedback contínuo de distância e retorna `path_is_done = True` ao entrar na margem de tolerância (0,5 m). Ponto de integração do controlador (PID/MPC). |
-| `modelagem_cinematica.py` | Classes dos veículos como nós ROS 2. `VeiculoBase` (abstrata) assina odometria com `ReentrantCallbackGroup` e roda o loop de controle a 50 Hz com `MutuallyExclusiveCallbackGroup`. `Drone` e `Barco` herdam e implementam `calcular_cinematica()` (Newton-Euler / hidrodinâmica de Fossen). |
-| `biguasim_bridge.py` | Ponte simulador ↔ ROS 2. Instancia o cenário multi-agente no BiguaSim (`uav0` DjiMatrice + `auv0` no mundo *Pier-Harbor*), avança a física a 20 Hz, publica `nav_msgs/Odometry` dos veículos e traduz comandos `geometry_msgs/Twist` para as abstrações de controle do simulador. |
-
-## Estados da missão (FSM)
-
-| Estado | Descrição | Transição |
-|---|---|---|
-| `COMMUTE` | Navegação de trânsito; aguarda detecção do alvo pela YOLO | Boia detectada → `ON_TARGET_ROI` |
-| `ON_TARGET_ROI` | Voo até a região de interesse via Action de navegação | `path_is_done = True` → `IN_TARGET_POSITION` |
-| `IN_TARGET_POSITION` | Fase de operação no alvo (descida/lógica subaquática) | — (em desenvolvimento) |
-| `RETURN_HOME` | Retorno à base | — (em desenvolvimento) |
-
-## Tópicos e interfaces ROS 2
-
-| Nome | Tipo | Direção | Descrição |
+| Camada | Objetivo | Backend | Estado |
 |---|---|---|---|
-| `hydrone/path_to_nearest_point` | Action `NavigateToWaypoint` | FSM → Servidor | Comando de navegação até waypoint |
-| `/UAV_01/odometria`, `/USV_01/odometria` | `nav_msgs/Odometry` | Bridge → Controladores | Pose dos veículos vinda do simulador |
-| `/UAV_01/cmd_vel`, `/USV_01/cmd_vel` | `geometry_msgs/Twist` | Controladores → Bridge | Comandos de velocidade |
-| `/cmd_motores` | `std_msgs/Float32MultiArray` | Controlador → Bridge | Velocidades individuais dos motores (variante single-agent) |
+| **1 — Manobra** | Ciclo autônomo `takeoff → hover → land → disarm` com detecção de pouso em superfície aquática | ArduPilot SITL via pymavlink | **Validado** (30/30 runs, ~90 ciclos) |
+| **2 — Missão** | Missão multi-agente UAV+USV: trânsito, detecção de alvo, navegação até ROI, retorno | BiguaSim (Unreal Engine 5) | Trabalho futuro |
+
+A separação é física (um pacote por responsabilidade). A Camada 1 compila, testa e roda independente da Camada 2.
+
+## Diagrama
+
+```
+         ┌──────────── CAMADA 1 (manobra) ─────────────────────────┐
+         │                                                          │
+         │  fsm_maneuver ──cmd──► ardupilot_bridge ──► ArduPilot SITL
+         │       ▲                    (pymavlink UDP)               │
+         │  land_detected                                           │
+         │       └── land_detector ◄── /hydrone/imu                 │
+         │                          ◄── /hydrone/motor_out          │
+         └──────────────────────────────────────────────────────────┘
+
+   hydrone_core ── SustainedGuard, Freshness (guardas compartilhadas)
+
+         ┌──────────── CAMADA 2 (missão / futuro) ─────────────────┐
+         │                                                          │
+         │  fsm_mission_planner ──Action──► nav_action_server       │
+         │  vehicle_base (VeiculoBase / Drone / Barco)              │
+         │       ▲                                                  │
+         │  odometria ◄──── biguasim_bridge ──► BiguaSim            │
+         └──────────────────────────────────────────────────────────┘
+```
+
+## Pacotes
+
+```
+src/
+├── hydrone_interfaces/          # .action compartilhado (NavigateToWaypoint)
+├── hydrone_core/                # fsm_base.py (SustainedGuard, Freshness)
+│
+├── hydrone_maneuver/            # CAMADA 1: fsm_maneuver.py, land_detector.py, data_logger.py
+├── hydrone_bridge_ardupilot/    # CAMADA 1: ardupilot_bridge.py (pymavlink)
+│
+├── hydrone_mission/             # CAMADA 2: fsm_mission_planner, nav_action_server, vehicle_base
+├── hydrone_bridge_biguasim/     # CAMADA 2: biguasim_bridge.py
+│
+└── hydrone_bringup/             # launch/ das duas camadas
+```
+
+## Contrato de mensagens (Camada 1)
+
+Toda a supervisão fala mensagens padrão ROS 2. O backend (ArduPilot ou BiguaSim) é uma ponte que traduz esse contrato.
+
+**Ponte → supervisão**
+
+| Tópico | Tipo | Descrição |
+|---|---|---|
+| `/hydrone/odom` | `nav_msgs/Odometry` | Posição e velocidade local |
+| `/hydrone/imu` | `sensor_msgs/Imu` | Aceleração linear + velocidade angular |
+| `/hydrone/motor_out` | `std_msgs/Float32MultiArray` | Saída de motor normalizada [0..1] |
+| `/hydrone/armed` | `std_msgs/Bool` | Estado de arming |
+| `/hydrone/mode` | `std_msgs/String` | Modo de voo (GUIDED, LAND, etc.) |
+
+**Supervisão → ponte**
+
+| Tópico | Tipo | Descrição |
+|---|---|---|
+| `/hydrone/cmd/arm` | `std_msgs/Bool` | Armar/desarmar |
+| `/hydrone/cmd/mode` | `std_msgs/String` | Trocar modo de voo |
+| `/hydrone/cmd/takeoff` | `std_msgs/Float32` | Decolar para altitude X |
+| `/hydrone/cmd/land` | `std_msgs/Bool` | Comandar pouso |
+| `/hydrone/setpoint` | `geometry_msgs/PoseStamped` | Setpoint de posição |
+
+**Detector → FSM**
+
+| Tópico | Tipo | Descrição |
+|---|---|---|
+| `/hydrone/land_detected` | `std_msgs/Bool` | Flag de pouso detectado |
+| `/hydrone/fsm_state` | `std_msgs/String` | Estado atual da FSM (para logging) |
+
+## FSM de manobra (Camada 1)
+
+Forma B: o supervisor ROS 2 comanda o ArduPilot em GUIDED e dispara transições avaliando guardas sobre telemetria.
+
+```
+DISARMED → PREFLIGHT → ARMED → TAKEOFF → HOVER → LAND → DISARMED
+                                                         ▲
+      FAILSAFE ◄── (telemetria obsoleta, de qualquer estado de voo)
+```
+
+Guardas parametrizadas: TAKEOFF→HOVER exige `|z − z*| < eps_alt` e `|vz| < delta_vz`, sustentado por `t_settle` (via `SustainedGuard`). LAND→DISARMED usa exclusivamente o `land_detector`.
+
+## Detector de pouso na água
+
+Declara touchdown quando a variância da aceleração vertical numa janela de `N` amostras cai abaixo de `tau_sigma` **e** a saída média dos `n_motors` primeiros canais cai abaixo de `tau_u`, sustentado por `T_d` segundos.
+
+**Parâmetros calibrados (congelados):**
+
+| Parâmetro | Valor | Descrição |
+|---|---|---|
+| `window_n` | 40 | Amostras na janela deslizante |
+| `tau_sigma` | 0.20 | Limiar de variância de az [m²/s⁴] |
+| `tau_u` | 0.30 | Limiar de saída de motor [0..1] |
+| `t_settle` | 1.0 | Duração sustentada [s] |
+| `n_motors` | 4 | Canais ativos (ignora servos inativos) |
+
+## Backend de comunicação
+
+Três backends foram avaliados para a ponte:
+
+| Propriedade | MAVROS | pymavlink | AP_DDS |
+|---|---|---|---|
+| Protocolo | MAVLink | MAVLink | DDS/XRCE |
+| Saída de motor | Sim | Sim | Não (nativo) |
+| Estabilidade | Crash* | Estável | Estável |
+| Processo extra | Sim | Não | Sim |
+
+\* `std::future_error` em `ros-jazzy-mavros 2.14.0`.
+
+pymavlink foi selecionado por estabilidade e cobertura completa do contrato. A ponte conecta via `udpin:0.0.0.0:14550`.
+
+## Coleta de dados
+
+O nó `data_logger` grava 7 CSVs por execução em `~/hydrone_ws/data/run_YYYYMMDD_HHMMSS/`:
+
+| CSV | Colunas | Taxa |
+|---|---|---|
+| `odom.csv` | `t, x, y, z, vx, vy, vz` | ~50 Hz |
+| `imu.csv` | `t, ax, ay, az, gx, gy, gz` | ~50 Hz |
+| `motor_out.csv` | `t, m1, m2, m3, m4` | ~20 Hz |
+| `land_det.csv` | `t, detected` | ~20 Hz |
+| `armed.csv` | `t, armed` | ~10 Hz |
+| `mode.csv` | `t, mode` | ~10 Hz |
+| `fsm_transitions.csv` | `t, state` | por evento |
 
 ## Requisitos
 
-- Ubuntu 22.04 + **ROS 2 Humble** (ou superior)
-- Python 3.10+, `numpy`
-- **BiguaSim** instalado e configurado (pacote de cenários `SkyDive`, mundo `Pier-Harbor`)
-- Pacote de interfaces `hydrone_interfaces` compilado com o arquivo `.action`
+- Ubuntu 22.04/24.04 + **ROS 2 Jazzy** (ou Humble)
+- Python 3.10+, `numpy`, `pymavlink`
+- **Camada 1:** ArduPilot SITL (`sim_vehicle.py`)
+- **Camada 2:** BiguaSim (cenário SkyDive, mundo Pier-Harbor) + `hydrone_interfaces`
 
-## Instalação
+## Build
 
 ```bash
-# No workspace ROS 2
-cd ~/hydrone_ws/src
-git clone <url-deste-repositorio>
-
-# Compilar as interfaces primeiro, depois o pacote
 cd ~/hydrone_ws
+
+# Interfaces primeiro
 colcon build --packages-select hydrone_interfaces
-colcon build
+
+# Camada 1
+colcon build --packages-up-to hydrone_maneuver hydrone_bridge_ardupilot hydrone_bringup
 source install/setup.bash
 ```
 
-> **Nota:** o arquivo `NavigateToWaypoint.action` deve ser registrado no `CMakeLists.txt` do pacote `hydrone_interfaces`:
-> ```cmake
-> rosidl_generate_interfaces(${PROJECT_NAME}
->   "action/NavigateToWaypoint.action"
-> )
-> ```
-
-## Execução
-
-Em terminais separados (todos com o workspace *sourced*):
+## Execução (Camada 1)
 
 ```bash
-# 1. Ponte com o simulador (requer BiguaSim rodando)
-ros2 run hydrone_mission biguasim_bridge
+# Terminal 1: ArduPilot SITL
+cd ~/ardupilot/ArduCopter && sim_vehicle.py --console
 
-# 2. Servidor de navegação
-ros2 run hydrone_mission action_server_controlador
-
-# 3. FSM da missão
-ros2 run hydrone_mission fsm_mission_planner
+# Terminal 2: Supervisão (sempre com ROS_DOMAIN_ID dedicado)
+export ROS_DOMAIN_ID=77
+source /opt/ros/jazzy/setup.bash && source ~/hydrone_ws/install/setup.bash
+ros2 launch hydrone_bringup maneuver_sitl.launch.py
 ```
 
-Para inspecionar o sistema em execução:
+## Validação
 
-```bash
-ros2 action list                          # deve listar hydrone/path_to_nearest_point
-ros2 topic echo /UAV_01/odometria         # odometria vinda do simulador
-ros2 action send_goal hydrone/path_to_nearest_point \
-  hydrone_interfaces/action/NavigateToWaypoint "{target_x: 10.0, target_y: 5.0, target_z: 2.0}"
-```
+- **Tuning set:** 10 runs para calibração de thresholds (~/hydrone_ws/tuning/)
+- **Validation set:** 30 runs, 30/30 SUCCESS, ~90 ciclos completos extraídos
+- Detecção de pouso a z entre -0.018m e 0.000m em todos os ciclos
+- LAND duration: ~6.5s (era 0.1s antes dos fixes)
+- u_mean durante hover: ~0.604 (protege corretamente acima de tau_u=0.30)
+- Zero falsos positivos em voo após calibração
 
-## Estado atual e limitações conhecidas
+## Bugs corrigidos
 
-- **Detecção YOLO é um stub**: `boia_detectada_pela_yolo()` retorna `True` fixo; falta assinar o tópico da câmera/detector.
-- **O action server não atualiza a posição**: `posicao_atual` é estática, então o loop de execução não converge sozinho — é necessário integrar a odometria publicada pela bridge (ou simular o deslocamento) antes de testes de ponta a ponta.
-- **`calcular_cinematica()` está vazio** em `Drone` e `Barco`; a modelagem 6-DOF será integrada a partir dos modelos validados do projeto.
-- **Mapeamento Twist → motores é simplificado** na bridge (throttle uniforme nos 4 motores); serve apenas para validação da comunicação.
-- Estados `IN_TARGET_POSITION` e `RETURN_HOME` ainda não implementados.
+1. **QoS incompatível** (`ardupilot_bridge.py`): subscriptions usavam RELIABLE, incompatível com BEST_EFFORT do MAVROS/pymavlink.
+2. **Launch files não instalados** (`hydrone_bringup/setup.py`): glob apontava para caminho errado.
+3. **Detector latch** (`land_detector.py`): `_detectado` só resetava na borda de arming; corrigido para reset contínuo (nível em vez de latch).
+4. **Motor gate diluído** (`land_detector.py`): média de todos os 16 canais de SERVO_OUTPUT_RAW diluía u_mean de ~0.60 para ~0.15; corrigido para usar apenas os primeiros `n_motors` canais.
+5. **pymavlink target_component** (`ardupilot_bridge.py`): não populado automaticamente do heartbeat; adicionado explicitamente.
 
-## Roadmap
+## Limitações conhecidas
 
-- [ ] Fechar o loop odometria (bridge) → action server → FSM
-- [ ] Integrar detector YOLO real no estado `COMMUTE`
-- [ ] Implementar modelagem 6-DOF nos veículos (Newton-Euler / Fossen)
-- [ ] Controlador de trajetória (PID/MPC) no action server
-- [ ] Lógica das fases `IN_TARGET_POSITION` e `RETURN_HOME`
-- [ ] Launch file unificado (`mission.launch.py`)
+- **SITL sem modelo de vibração:** var(az) não separa bem descida de solo; o gate de motor é o discriminante primário. Em hardware real, com vibração mecânica, a variância ganha peso.
+- **Desarme real vs. interno:** a FSM transiciona LAND→DISARMED ao detectar pouso; o ArduPilot pode recusar o desarme em certas condições. A FSM não verifica confirmação do comando.
+- **Camada 2 com stubs:** YOLO fixa em True, `calcular_cinematica()` vazio, `posicao_atual` estática no action server.
+
+## Estrutura da Camada 2 (missão — trabalho futuro)
+
+| Estado | Descrição | Transição |
+|---|---|---|
+| `COMMUTE` | Navegação de trânsito; aguarda detecção YOLO | Boia detectada → `ON_TARGET_ROI` |
+| `ON_TARGET_ROI` | Voo até ROI via Action de navegação | `path_is_done` → `IN_TARGET_POSITION` |
+| `IN_TARGET_POSITION` | Operação no alvo (descida/subaquática) | Em desenvolvimento |
+| `RETURN_HOME` | Retorno à base | Em desenvolvimento |
 
 ## Projeto
 
