@@ -8,7 +8,7 @@ O repositório é organizado em duas camadas de autonomia que compartilham o mes
 
 | Camada | Objetivo | Backend | Estado |
 |---|---|---|---|
-| **1 — Manobra** | Ciclo autônomo `takeoff → hover → land → disarm` com detecção de pouso em superfície aquática | ArduPilot SITL via pymavlink | **Validado** (30/30 runs, ~90 ciclos) |
+| **1 — Manobra** | Ciclo autônomo `takeoff → hover → land → disarm` com detecção de pouso em superfície aquática | ArduPilot SITL via pymavlink | **Validado** (30/30 runs, 120 ciclos, ver `hydrone_ws/results/`) |
 | **2 — Missão** | Missão multi-agente UAV+USV: trânsito, detecção de alvo, navegação até ROI, retorno | BiguaSim (Unreal Engine 5) | Trabalho futuro |
 
 A separação é física (um pacote por responsabilidade). A Camada 1 compila, testa e roda independente da Camada 2.
@@ -173,11 +173,16 @@ ros2 launch hydrone_bringup maneuver_sitl.launch.py
 ## Validação
 
 - **Tuning set:** 10 runs para calibração de thresholds (~/hydrone_ws/tuning/)
-- **Validation set:** 30 runs, 30/30 SUCCESS, ~90 ciclos completos extraídos
-- Detecção de pouso a z entre -0.018m e 0.000m em todos os ciclos
-- LAND duration: ~6.5s (era 0.1s antes dos fixes)
-- u_mean durante hover: ~0.604 (protege corretamente acima de tau_u=0.30)
-- Zero falsos positivos em voo após calibração
+- **Validation set:** 30 runs (2026-07-15), 30/30 SUCCESS, **120 ciclos completos**
+  extraídos (exatamente 4/run) — script e dados em `hydrone_ws/scripts/
+  run_validation_batch.py` + `analyze_runs.py`, resultados em
+  `hydrone_ws/results/` (`fig2_altitude_profile.pdf`, `fig3_detection_signals.pdf`,
+  `tab2_timing.csv`, `tab3_detection.csv`, ver `EVIDENCE_MANIFEST.md`)
+- Latência touchdown→deteção: **1.449 ± 0.076s** (min 1.317s, max 1.604s, n=120)
+- Detecção de pouso a z entre -0.022m e 0.017m em todos os ciclos
+- LAND duration: 6.60s ± 0.05s (era 0.1s antes dos fixes)
+- u_mean durante hover: ~0.591 (protege corretamente acima de tau_u=0.30)
+- Zero ciclos sem detecção, zero desarmes recusados (detector nativo habilitado)
 
 ## Bugs corrigidos
 
