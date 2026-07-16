@@ -93,7 +93,7 @@ def main():
                 launch_log = open(os.path.join(LOG_DIR, f'ros2launch_{i:02d}.log'), 'w')
                 launch = subprocess.Popen(
                     ['bash', '-lc',
-                     'source /opt/ros/humble/setup.bash && '
+                     'source /opt/ros/jazzy/setup.bash && '
                      'source ~/hydrone_ws/install/setup.bash && '
                      'exec ros2 launch hydrone_bringup maneuver_sitl.launch.py'],
                     stdin=subprocess.DEVNULL, stdout=launch_log, stderr=subprocess.STDOUT,

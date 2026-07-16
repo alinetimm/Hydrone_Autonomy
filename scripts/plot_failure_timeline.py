@@ -40,8 +40,21 @@ RUN_DIR = os.path.expanduser('~/hydrone_ws/data/run_20260713_105026')
 MAVLINK_LOG = os.path.join(RUN_DIR, 'native_land_detector_disabled_test',
                            'mavlink_ground_truth.log')
 OUT_DIR = os.path.expanduser('~/hydrone_ws/results')
+FIGS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figs')
 
-plt.rcParams.update({'font.size': 9, 'font.family': 'sans-serif'})
+IEEE_COL_IN = 3.5  # single-column IEEE width, inches
+
+plt.rcParams.update({
+    'font.size': 9,
+    'font.family': 'serif',
+    'font.serif': ['Nimbus Roman', 'Liberation Serif', 'Times New Roman', 'Times', 'DejaVu Serif'],
+    'mathtext.fontset': 'stix',
+    'axes.labelsize': 9,
+    'xtick.labelsize': 9,
+    'ytick.labelsize': 9,
+    'legend.fontsize': 7.5,
+    'pdf.fonttype': 42,
+})
 
 
 def _read_csv(name):
@@ -104,11 +117,13 @@ def _derive_offset(mode_rows, mav_events):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
+    os.makedirs(FIGS_DIR, exist_ok=True)
 
     _, fsm_rows = _read_csv('fsm_transitions.csv')
     _, land_rows = _read_csv('land_det.csv')
     _, armed_rows = _read_csv('armed.csv')
     _, mode_rows = _read_csv('mode.csv')
+    _, odom_rows = _read_csv('odom.csv')
 
     mav_events = _parse_mavlink_log(MAVLINK_LOG)
     offset = _derive_offset(mode_rows, mav_events)
@@ -124,30 +139,19 @@ def main():
     def rel_mav(t_mav):
         return (t_mav + offset) - t_arm
 
-    # --- Subplot 1: estado da FSM (dado real, fsm_transitions.csv) ---
-    fsm_levels = {'DISARMED': 0, 'PREFLIGHT': 1, 'ARMED': 2, 'TAKEOFF': 3,
-                  'HOVER': 4, 'LAND': 5}
-    fsm_t = [rel(float(t)) for t, s in fsm_rows]
-    # remove o blip inicial FAILSAFE/DISARMED de telemetria fria no boot
-    # (fora da janela [-1,25]; FAILSAFE nem faz parte dos niveis do subplot)
-    fsm_t_plot = [t for t, (_, s) in zip(fsm_t, fsm_rows) if t >= -1 and s in fsm_levels]
-    fsm_y_plot = [fsm_levels[s] for t, (_, s) in zip(fsm_t, fsm_rows) if t >= -1 and s in fsm_levels]
+    # --- Painel 1: altitude fisica real (odom.csv, coluna z) ---
+    odom_t = [rel(float(row[0])) for row in odom_rows]
+    odom_z = [float(row[3]) for row in odom_rows]
 
-    # --- Subplot 2: landed_state do ArduPilot (dado real, log MAVLink bruto) ---
-    landed_levels = {'ON_GROUND': 0, 'TAKEOFF': 1, 'IN_AIR': 2, 'LANDING': 3}
+    # --- landed_state do ArduPilot (dado real, log MAVLink bruto) -- usado
+    # so para achar o inicio do "IN_AIR" real da faixa do painel 2, nao mais
+    # plotado como subplot proprio (versao de 2 paineis, coluna unica) ---
     landed_events = [(rel_mav(t), rest.split('landed_state=')[-1])
                       for t, etype, rest in mav_events
                       if etype == 'EXTENDED_SYS_STATE']
-    # inclui o ultimo estado conhecido antes da janela (ON_GROUND, do boot)
-    # para o step plot comecar em t=-1 com um valor real, nao inventado.
-    landed_t = [-1.0] + [t for t, _ in landed_events if t >= -1]
-    landed_y = [landed_levels['ON_GROUND']] + [landed_levels[s] for t, s in landed_events if t >= -1]
 
-    # --- Subplot 3: land_detected (real) e armed (real) sobrepostos ---
-    land_t = [rel(float(t)) for t, _ in land_rows]
-    land_v = [int(v) for _, v in land_rows]
-    armed_t = [rel(float(t)) for t, _ in armed_rows]
-    armed_v = [int(v) for _, v in armed_rows]
+    fsm_levels = {'DISARMED', 'PREFLIGHT', 'ARMED', 'TAKEOFF', 'HOVER', 'LAND'}
+    fsm_t_plot = [rel(float(t)) for t, s in fsm_rows if rel(float(t)) >= -1 and s in fsm_levels]
 
     # --- eventos-chave (todos de dado real, nao do .md) ---
     touchdown_t = rel_mav(next(t for t, e, r in mav_events
@@ -171,102 +175,102 @@ def main():
                              and float(t) > t_arm))
     ack_disarm_events = [rel_mav(t) for t, e, r in mav_events
                           if e == 'COMMAND_ACK' and 'command=400' in r and 'result=4' in r]
-    ack_takeoff2_events = [rel_mav(t) for t, e, r in mav_events
-                           if e == 'COMMAND_ACK' and 'command=22' in r and 'result=4' in r]
     ack_disarm_failed_t = ack_disarm_events[0]
-    ack_takeoff2_failed_t = ack_takeoff2_events[0]
 
-    events = [
-        (touchdown_t, 'Physical touchdown', 'tab:green'),
-        (detect_t, 'Detector fires', 'tab:blue'),
-        (fsm_disarm_t, 'FSM: cmd/arm=False, -> DISARMED', 'tab:orange'),
-        (ack_disarm_failed_t, 'ArduPilot: DISARM refused (ACK=FAILED)', 'tab:red'),
-        (ack_takeoff2_failed_t, 'ArduPilot: 2nd TAKEOFF refused (ACK=FAILED)', 'tab:red'),
-    ]
+    # inicio da faixa "FSM LAND": primeira entrada real em LAND apos o arm
+    fsm_land_start_t = rel(next(float(t) for t, s in fsm_rows
+                                 if s == 'LAND' and float(t) > t_arm))
+    # inicio da faixa "ArduPilot IN_AIR": primeiro landed_state != ON_GROUND
+    # apos o arm real -- ele nunca mais volta a ON_GROUND nesta run (essa
+    # ausencia de retorno E a evidencia do bug, nao uma simplificacao).
+    ardupilot_in_air_start_t = next(t for t, s in landed_events
+                                     if s != 'ON_GROUND' and t > 0)
 
+    # frozen_from: ultima transicao real de FSM (o ciclo re-arma sozinho por
+    # ~0.4s apos declarar DISARMED indevidamente -- auto_start=True tenta de
+    # novo, tambem recusado pelo ArduPilot -- e so entao trava de vez preso
+    # em TAKEOFF). Ver NATIVE_LAND_DETECTOR_DISABLED_TEST.md.
     frozen_from = fsm_t_plot[-1]
-    # ultimo timestamp com dado real em qualquer um dos 4 CSVs desta run
-    last_sample_abs = max(float(land_rows[-1][0]), float(armed_rows[-1][0]))
+    # ultimo timestamp com dado real em qualquer um dos CSVs desta run
+    last_sample_abs = max(float(land_rows[-1][0]), float(armed_rows[-1][0]),
+                           float(odom_rows[-1][0]))
     frozen_duration = last_sample_abs - t_arm - frozen_from
     XLIM = (-1, 25)
 
-    fig, axes = plt.subplots(3, 1, sharex=True,
-                              figsize=(8.5 / 2.54, 8.5 / 2.54))
-    ax1, ax2, ax3 = axes
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, sharex=True, figsize=(IEEE_COL_IN, 3.3),
+        gridspec_kw={'height_ratios': [1.3, 1]})
 
-    ax1.step(fsm_t_plot, fsm_y_plot, where='post', color='k')
-    ax1.set_yticks(list(fsm_levels.values()))
-    ax1.set_yticklabels(list(fsm_levels.keys()), fontsize=7)
-    ax1.set_ylabel('FSM state', fontsize=9)
+    # --- Painel 1: altitude fisica vs tempo ---
+    ax1.plot([t for t in odom_t if XLIM[0] <= t <= XLIM[1]],
+              [z for t, z in zip(odom_t, odom_z) if XLIM[0] <= t <= XLIM[1]],
+              color='k', linewidth=1.2)
+    ax1.axvline(touchdown_t, color='tab:green', linestyle='--', linewidth=1.2,
+                label='Physical touchdown')
+    ax1.axvline(detect_t, color='tab:blue', linestyle='--', linewidth=1.2,
+                label='ROS 2 detector triggers')
+    ax1.set_ylabel('Altitude z [m]')
+    ax1.grid(True, linestyle=':', alpha=0.4)
+    ax1.legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=2,
+               frameon=False, fontsize=7, columnspacing=1.2,
+               handlelength=1.6, handletextpad=0.5, borderaxespad=0.2)
 
-    ax2.step(landed_t, landed_y, where='post', color='tab:purple')
-    ax2.set_yticks(list(landed_levels.values()))
-    ax2.set_yticklabels(list(landed_levels.keys()), fontsize=7)
-    ax2.set_ylabel('ArduPilot\nlanded_state', fontsize=9)
-    # evidencia central: apos o touchdown fisico real, landed_state deveria
-    # cair para ON_GROUND -- na janela congelada ele nunca faz isso (fica
-    # preso em IN_AIR), que e exatamente o bug documentado neste teste.
-    ax2.axvspan(touchdown_t, XLIM[1], color='red', alpha=0.15, linewidth=0,
-                zorder=0)
+    # --- Painel 2: timeline de estados (faixas horizontais) ---
+    band_rows = {'ArduPilot IN_AIR': 2, 'FSM LAND': 1, 'FSM DEADLOCK': 0}
+    band_colors = {'ArduPilot IN_AIR': 'tab:purple', 'FSM LAND': 'k',
+                    'FSM DEADLOCK': 'tab:red'}
+    bands = {
+        'ArduPilot IN_AIR': (ardupilot_in_air_start_t, XLIM[1] - ardupilot_in_air_start_t),
+        'FSM LAND': (fsm_land_start_t, fsm_disarm_t - fsm_land_start_t),
+        'FSM DEADLOCK': (frozen_from, XLIM[1] - frozen_from),
+    }
+    for name, y in band_rows.items():
+        start, width = bands[name]
+        ax2.broken_barh([(start, width)], (y - 0.35, 0.7),
+                          facecolors=band_colors[name])
+    ax2.axvline(touchdown_t, color='tab:green', linestyle='--', linewidth=1.2)
+    ax2.axvline(detect_t, color='tab:blue', linestyle='--', linewidth=1.2)
+    ax2.set_yticks(list(band_rows.values()))
+    ax2.set_yticklabels(list(band_rows.keys()), fontsize=7.5)
+    ax2.set_ylim(-0.7, 2.7)
+    ax2.grid(True, axis='x', linestyle=':', alpha=0.4)
 
-    ax3.step(land_t, land_v, where='post', color='tab:blue', linewidth=1.2,
-              label='land_detected (ours)')
-    ax3.step(armed_t, armed_v, where='post', color='tab:red', linewidth=2.2,
-              label='armed (ArduPilot ground truth)')
-    ax3.set_yticks([0, 1])
-    ax3.set_yticklabels(['0', '1'], fontsize=7)
-    ax3.set_ylabel('land_detected\n/ armed', fontsize=9)
-    # janela livre real (land_detected=0, armed=1) e entre o fim do flicker
-    # inicial (~t=3) e o pouso real (t=19.18) -- anota direto na linha em
-    # vez de caixa de legenda, que nesta largura de 8.5cm sempre colide
-    # com o rotulo do eixo y. armed em negrito/vermelho grosso: e a linha
-    # que o olho deve seguir (ArduPilot recusa o desarme real).
-    ax3.text(9, 1.08, 'armed', color='tab:red', fontsize=7, ha='center',
-              fontweight='bold')
-    ax3.text(9, -0.22, 'land_detected', color='tab:blue', fontsize=7, ha='center')
-    ax3.set_ylim(-0.35, 1.3)
+    # anotacao: ArduPilot recusa o desarme (ACK=FAILED) -- fica dentro do
+    # espaco vazio da propria faixa DEADLOCK (y=0), a esquerda da barra
+    # vermelha, com seta curta apontando para o instante real do ACK
+    # falhado. Nao cruza as faixas IN_AIR/LAND (that ficam acima, y>=0.65).
+    ax2.annotate('DISARM refused (ACK failed)',
+                 xy=(ack_disarm_failed_t, 0.0), xytext=(0.3, 0.0),
+                 fontsize=7, color='tab:red', ha='left', va='center',
+                 arrowprops=dict(arrowstyle='->', color='tab:red', linewidth=1.0))
 
-    key_lines = '\n'.join(f'{i + 1}: {label}  (t={t:.2f}s)'
-                           for i, (t, label, _) in enumerate(events))
-
-    # rotulos dos eventos (so o numero -- a descricao completa esta na caixa
-    # de texto abaixo da figura) como texto rotacionado 90 graus no topo do
-    # subplot 1. 3 dos 5 eventos reais ocorrem a ~0.02s um do outro (quase
-    # simultaneos de verdade -- essa e a propria evidencia), entao a
-    # POSICAO DO ROTULO (nao a linha vertical, que fica no t real) e
-    # espacada por ordem de ocorrencia em vez de por tempo real, senao os
-    # 3 numeros ficariam ilegiveis empilhados no mesmo pixel.
-    LABEL_SPACING = 1.0
-    order = sorted(range(len(events)), key=lambda i: events[i][0])
-    base_t = events[order[0]][0]
-    label_x = {i: base_t + rank * LABEL_SPACING for rank, i in enumerate(order)}
-    for i, (t, label, color) in enumerate(events):
-        ax1.text(label_x[i], 1.03, str(i + 1), color=color, fontsize=7,
-                  fontweight='bold', ha='center', va='bottom', rotation=90,
-                  clip_on=False, transform=ax1.get_xaxis_transform())
-
-    for ax in axes:
-        for t, _, color in events:
-            ax.axvline(t, color=color, linestyle='--', linewidth=0.6, alpha=0.6)
+    ax2.set_xlabel('Time [s]')
+    for ax in (ax1, ax2):
         ax.set_xlim(*XLIM)
-        ax.grid(True, linestyle=':', alpha=0.4)
 
-    axes[-1].set_xlabel('Time [s]', fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.90))
+    fig.text(0.5, -0.01,
+              f'ArduPilot IN_AIR and FSM DEADLOCK continue past the plotted '
+              f'window; total frozen duration measured from raw CSV '
+              f'timestamps: {frozen_duration:.1f} s.',
+              ha='center', va='top', fontsize=6.5, style='italic')
+    for d in (OUT_DIR, FIGS_DIR):
+        fig.savefig(os.path.join(d, 'fig_failure_timeline.pdf'), bbox_inches='tight')
+        fig.savefig(os.path.join(d, 'fig_failure_timeline.png'), dpi=300, bbox_inches='tight')
 
-    fig.tight_layout(rect=(0, 0.22, 1, 0.95))
-    fig.text(0.02, 0.185, key_lines, ha='left', va='top', fontsize=6.5,
-              family='monospace')
-    fig.text(0.5, 0.01,
-              f'State frozen from t={frozen_from:.1f}s onward '
-              f'(>{frozen_duration:.0f}s observed in this run\'s CSVs)',
-              ha='center', fontsize=6.5, style='italic')
-    fig.savefig(os.path.join(OUT_DIR, 'fig_failure_timeline.pdf'))
-    fig.savefig(os.path.join(OUT_DIR, 'fig_failure_timeline.png'), dpi=300)
-    print(f'offset calibrado (mediana de 3 ancoras reais) = {offset:.4f}s')
-    print(f'touchdown={touchdown_t:.2f} detect={detect_t:.2f} '
-          f'fsm_disarm={fsm_disarm_t:.2f} ack_disarm_failed={ack_disarm_failed_t:.2f} '
-          f'ack_takeoff2_failed={ack_takeoff2_failed_t:.2f}')
-    print(f'frozen from t={frozen_from:.2f}s for {frozen_duration:.1f}s (dado real, nao estimado)')
+    print('\n=== PROVENANCE / KEY NUMBERS ===')
+    print(f'fig_failure_timeline.pdf <- data: {RUN_DIR}/'
+          f'{{fsm_transitions,land_det,armed,mode,odom}}.csv + {MAVLINK_LOG}')
+    print(f'calibrated offset (median of 3 real anchors) = {offset:.4f}s')
+    print(f'touchdown={touchdown_t:.2f}s  detect={detect_t:.2f}s  '
+          f'latency={detect_t - touchdown_t:.2f}s')
+    print(f'fsm_land_start={fsm_land_start_t:.2f}s  fsm_disarm(claimed)={fsm_disarm_t:.2f}s  '
+          f'ack_disarm_failed={ack_disarm_failed_t:.2f}s')
+    print(f'ardupilot_in_air_start={ardupilot_in_air_start_t:.2f}s')
+    print(f'DEADLOCK duration: frozen from t={frozen_from:.2f}s for '
+          f'{frozen_duration:.1f}s (measured from last real CSV timestamp '
+          f'across land_det.csv/armed.csv/odom.csv, not estimated)')
+    print(f'Salvo em {FIGS_DIR}/fig_failure_timeline.pdf')
     print(f'Salvo em {OUT_DIR}/fig_failure_timeline.{{pdf,png}}')
 
 

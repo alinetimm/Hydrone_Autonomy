@@ -65,6 +65,7 @@ class FSMManeuver(Node):
         self.pub_takeoff = self.create_publisher(Float32, '/hydrone/cmd/takeoff', 10)
         self.pub_land = self.create_publisher(Bool, '/hydrone/cmd/land', 10)
         self.pub_state = self.create_publisher(String, '/hydrone/fsm_state', 10)
+        self.pub_force_disarm = self.create_publisher(Bool, '/hydrone/cmd/force_disarm', 10)
 
         self.estado = Estado.DISARMED
         self._cmd_enviado = False
@@ -149,18 +150,34 @@ class FSMManeuver(Node):
             if not self._cmd_enviado:
                 self.pub_land.publish(Bool(data=True))
                 self._cmd_enviado = True
+                
             if self.land_detected:
-                self.pub_arm.publish(Bool(data=False))
-                self._transicao(Estado.DISARMED)
+                # Dispara o force disarm apenas uma vez por ciclo
+                if not getattr(self, '_desarme_solicitado', False):
+                    self.get_logger().info('Solicitando Force Disarm...')
+                    self.pub_force_disarm.publish(Bool(data=True))
+                    self._desarme_solicitado = True
+                
+                # Segura a FSM aqui até o ArduPilot acatar o comando
+                if not self.armed:
+                    self._desarme_solicitado = False
+                    self._transicao(Estado.DISARMED)
 
         elif self.estado == Estado.FAILSAFE:
             if not self._cmd_enviado:
                 self.pub_mode.publish(String(data='LAND'))
                 self.pub_land.publish(Bool(data=True))
                 self._cmd_enviado = True
+                
             if self.land_detected:
-                self.pub_arm.publish(Bool(data=False))
-                self._transicao(Estado.DISARMED)
+                if not getattr(self, '_desarme_solicitado', False):
+                    self.get_logger().warn('Failsafe: Solicitando Force Disarm...')
+                    self.pub_force_disarm.publish(Bool(data=True))
+                    self._desarme_solicitado = True
+                    
+                if not self.armed:
+                    self._desarme_solicitado = False
+                    self._transicao(Estado.DISARMED)
 
 
 def main(args=None) -> None:

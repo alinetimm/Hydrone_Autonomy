@@ -66,6 +66,7 @@ class ArduPilotBridge(Node):
         self.create_subscription(String, '/hydrone/cmd/mode', self._mode_cb, 10)
         self.create_subscription(Float32, '/hydrone/cmd/takeoff', self._takeoff_cb, 10)
         self.create_subscription(Bool, '/hydrone/cmd/land', self._land_cb, 10)
+        self.create_subscription(Bool, '/hydrone/cmd/force_disarm', self._force_disarm_cb, 10)
 
         self._last_quat = Quaternion(w=1.0)
 
@@ -200,6 +201,16 @@ class ArduPilotBridge(Node):
         self.conn.close()
         return super().destroy_node()
 
+def _force_disarm_cb(self, msg: Bool) -> None:
+        if not msg.data:
+            return
+        self.get_logger().warn('RECEBIDO COMANDO DE FORCE DISARM!')
+        self.conn.mav.command_long_send(
+            self.conn.target_system, self.conn.target_component,
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0,
+            0.0,      # param1: 0 = desarmar
+            21196.0,  # param2: force disarm magic number
+            0, 0, 0, 0, 0)
 
 def main(args=None) -> None:
     rclpy.init(args=args)
