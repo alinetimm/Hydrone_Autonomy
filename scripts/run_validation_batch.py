@@ -16,13 +16,17 @@ normal citado no README (detector nativo padrao, sem patch).
 """
 import glob
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import time
 
 ARDUPILOT_DIR = os.path.expanduser('~/ardupilot/ArduCopter')
-VENV_BIN = os.path.expanduser('~/venv-ardupilot/bin')
+# mavproxy.py historicamente vinha de uma venv dedicada (~/venv-ardupilot);
+# nesta maquina foi instalado globalmente via pip (~/.local/bin), entao
+# resolve pelo PATH e cai pro caminho da venv so se ela existir de fato.
+MAVPROXY_BIN = shutil.which('mavproxy.py') or os.path.expanduser('~/venv-ardupilot/bin/mavproxy.py')
 HYDRONE_WS = os.path.expanduser('~/hydrone_ws')
 LOG_DIR = os.path.expanduser('~/hydrone_ws/scripts/validation_batch_logs')
 N_RUNS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
@@ -51,11 +55,11 @@ def _start_sitl(run_idx):
     time.sleep(3)
     mp_log = open(os.path.join(LOG_DIR, f'mavproxy_{run_idx:02d}.log'), 'w')
     mp = subprocess.Popen(
-        [os.path.join(VENV_BIN, 'mavproxy.py'), '--daemon',
+        [MAVPROXY_BIN, '--daemon',
          '--master', 'tcp:127.0.0.1:5760', '--sitl', '127.0.0.1:5501',
          '--out', 'udp:127.0.0.1:14550'],
         stdin=subprocess.DEVNULL, stdout=mp_log, stderr=subprocess.STDOUT,
-        env={**os.environ, 'PATH': VENV_BIN + os.pathsep + os.environ['PATH']})
+        env={**os.environ, 'PATH': os.path.dirname(MAVPROXY_BIN) + os.pathsep + os.environ['PATH']})
     return ac, mp
 
 
@@ -89,7 +93,7 @@ def main():
                 launch_log = open(os.path.join(LOG_DIR, f'ros2launch_{i:02d}.log'), 'w')
                 launch = subprocess.Popen(
                     ['bash', '-lc',
-                     'source /opt/ros/jazzy/setup.bash && '
+                     'source /opt/ros/humble/setup.bash && '
                      'source ~/hydrone_ws/install/setup.bash && '
                      'exec ros2 launch hydrone_bringup maneuver_sitl.launch.py'],
                     stdin=subprocess.DEVNULL, stdout=launch_log, stderr=subprocess.STDOUT,

@@ -1,3 +1,3 @@
 backend,n_runs,n_runs_success,n_cycles,latency_mean_s,latency_std_s,latency_min_s,latency_max_s,n_cycles_no_detection
-pymavlink,30,30,120,1.4487920939922332,0.07606455760865573,1.316582441329956,1.603921890258789,0
+pymavlink,30,30,120,1.4909523864587149,0.09270049074919672,1.3077294826507568,1.6593191623687744,0
 AP_DDS,NAO IMPLEMENTADO,,,,,,,

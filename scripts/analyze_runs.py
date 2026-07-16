@@ -29,15 +29,17 @@ import statistics as stats
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import numpy as np
 
 DATA_DIR = os.path.expanduser('~/hydrone_ws/data')
 OUT_DIR = os.path.expanduser('~/hydrone_ws/results')
 N = 40  # janela do land_detector.py
+TARGET_ALT_M = 2.0  # target_alt do fsm_maneuver.py (setpoint de HOVER)
 
 EXCLUDE_BASENAMES = {'run_20260713_105026'}
 VALIDATION_RUN_GLOB = os.path.join(DATA_DIR, 'run_20260715_*')
 
-plt.rcParams.update({'font.size': 8, 'font.family': 'sans-serif'})
+plt.rcParams.update({'font.size': 9, 'font.family': 'sans-serif'})
 
 
 def load_csv(path, cols):
@@ -72,6 +74,13 @@ def find_touchdown(odom_rows, disarm_t):
         start = window[i][0]
         i -= 1
     return start
+
+
+def load_fsm(path):
+    with open(path) as f:
+        r = csv.reader(f)
+        next(r)
+        return [(float(row[0]), row[1]) for row in r]
 
 
 def real_arm_disarm_pairs(armed_rows):
@@ -115,6 +124,7 @@ def analyze_run(run_dir):
     motor = load_csv(os.path.join(run_dir, 'motor_out.csv'), [0, 1, 2, 3, 4])
     motor_mean = [(t, (m1 + m2 + m3 + m4) / 4) for t, m1, m2, m3, m4 in motor]
     var_series = rolling_var(imu)
+    fsm = load_fsm(os.path.join(run_dir, 'fsm_transitions.csv'))
 
     cycles = []
     for t_arm, t_disarm in real_arm_disarm_pairs(armed):
@@ -125,6 +135,13 @@ def analyze_run(run_dir):
         touchdown_t = find_touchdown(odom, t_disarm)
         detect_t = detect_time_before(land, t_disarm)
         peak_z = max((z for t, z, vz in odom if t_arm <= t <= t_disarm), default=None)
+        # primeira ocorrencia de cada fase da FSM dentro deste ciclo (bordas
+        # reais de armed.csv), usada para marcar os instantes medios de
+        # transicao TAKEOFF/HOVER/LAND no fig2.
+        phase_t = {'TAKEOFF': None, 'HOVER': None, 'LAND': None}
+        for t, s in fsm:
+            if t_arm < t <= t_disarm and s in phase_t and phase_t[s] is None:
+                phase_t[s] = t
         cycles.append({
             'run': os.path.basename(run_dir), 'complete': True,
             't_arm': t_arm, 't_disarm': t_disarm,
@@ -132,6 +149,9 @@ def analyze_run(run_dir):
             'latency_s': (detect_t - touchdown_t) if (touchdown_t and detect_t) else None,
             'latency_disarm_s': t_disarm - touchdown_t if touchdown_t else None,
             'peak_alt_m': peak_z,
+            'takeoff_rel': (phase_t['TAKEOFF'] - t_arm) if phase_t['TAKEOFF'] else None,
+            'hover_rel': (phase_t['HOVER'] - t_arm) if phase_t['HOVER'] else None,
+            'land_rel': (phase_t['LAND'] - t_arm) if phase_t['LAND'] else None,
         })
     return cycles, odom, var_series, motor_mean
 
@@ -193,21 +213,82 @@ def main():
                     min(lat) if lat else '', max(lat) if lat else '', n_no_detect])
         w.writerow(['AP_DDS', 'NAO IMPLEMENTADO', '', '', '', '', '', '', ''])
 
-    # --- fig2: perfil de altitude de todos os ciclos completos, alinhados
-    # pelo instante de arm real (t=0) ---
-    fig, ax = plt.subplots(figsize=(8.5 / 2.54, 6 / 2.54))
+    # --- fig2: perfil de altitude agregado (media +- envelope min-max) de
+    # todos os ciclos completos, alinhados pelo instante de arm real (t=0),
+    # em vez de 120 linhas opacas sobrepostas. Cada ciclo e reamostrado num
+    # grid de tempo comum via interpolacao linear; alem do ponto onde o
+    # ciclo termina (t_disarm+1.0) ele deixa de contribuir (NaN), entao a
+    # media/banda so cobrem o trecho onde ha amostra suficiente.
+    GRID_DT = 0.05
+    MIN_CYCLES_FOR_BAND = 5  # abaixo disso a banda vira ruido de 1-2 amostras
+
+    z_cycles, vz_cycles = [], []
     for c in complete:
         odom = per_run_odom[c['run']]
         t0 = c['t_arm']
-        seg = [(t - t0, z) for t, z, vz in odom if t0 <= t <= c['t_disarm'] + 1.0]
+        seg = [(t - t0, z, vz) for t, z, vz in odom if t0 <= t <= c['t_disarm'] + 1.0]
         if seg:
-            ts, zs = zip(*seg)
-            ax.plot(ts, zs, linewidth=0.5, alpha=0.5, color='tab:blue')
+            ts, zs, vzs = zip(*seg)
+            z_cycles.append((np.array(ts), np.array(zs)))
+            vz_cycles.append((np.array(ts), np.array(vzs)))
+
+    # grid exato ate t_max (evita que o ultimo ponto do arange estoure alem
+    # do ciclo mais longo por erro de ponto flutuante, o que zeraria a
+    # contagem de ciclos validos justo no ultimo indice); interp usa o valor
+    # de borda (clamp) antes da 1a amostra de cada ciclo (~10-30ms apos o
+    # arm, sem diferenca pratica) e e mascarado apos a ultima.
+    t_max = max(ts[-1] for ts, _ in z_cycles)
+    grid = np.linspace(0.0, t_max, int(round(t_max / GRID_DT)) + 1)
+    z_mat = np.full((len(z_cycles), len(grid)), np.nan)
+    vz_mat = np.full((len(vz_cycles), len(grid)), np.nan)
+    for i, (ts, zs) in enumerate(z_cycles):
+        m = grid <= ts[-1]
+        z_mat[i, m] = np.interp(grid[m], ts, zs)
+    for i, (ts, vzs) in enumerate(vz_cycles):
+        m = grid <= ts[-1]
+        vz_mat[i, m] = np.interp(grid[m], ts, vzs)
+
+    counts = np.sum(~np.isnan(z_mat), axis=0)
+    keep = counts >= MIN_CYCLES_FOR_BAND
+    last = np.nonzero(keep)[0][-1] + 1  # trecho contiguo a partir de t=0
+    grid = grid[:last]
+    z_mean = np.nanmean(z_mat[:, :last], axis=0)
+    z_min = np.nanmin(z_mat[:, :last], axis=0)
+    z_max = np.nanmax(z_mat[:, :last], axis=0)
+    vz_mean = np.nanmean(vz_mat[:, :last], axis=0)
+
+    phase_means = {}
+    for key in ('takeoff_rel', 'hover_rel', 'land_rel'):
+        vals = [c[key] for c in complete if c[key] is not None]
+        if vals:
+            phase_means[key] = stats.mean(vals)
+
+    fig, ax = plt.subplots(figsize=(8.8 / 2.54, 6.2 / 2.54))
+    ax.fill_between(grid, z_min, z_max, color='tab:blue', alpha=0.3,
+                     linewidth=0, label='min-max range')
+    ax.plot(grid, z_mean, color='tab:blue', linewidth=1.2, label='mean altitude')
+    ax.axhline(TARGET_ALT_M, color='gray', linestyle=':', linewidth=1.0,
+               label=r'$z^*$' + f'={TARGET_ALT_M:.1f} m')
+
+    phase_labels = {'takeoff_rel': 'TAKEOFF', 'hover_rel': 'HOVER', 'land_rel': 'LAND'}
+    for key, t_mean in phase_means.items():
+        ax.axvline(t_mean, color='k', linestyle='--', linewidth=0.8, alpha=0.7)
+        ax.text(t_mean, 1.0, phase_labels[key], fontsize=6.5, ha='center',
+                va='bottom', rotation=90, clip_on=False,
+                transform=ax.get_xaxis_transform())
+
     ax.set_xlabel('Time since arm [s]')
-    ax.set_ylabel('Altitude z [m]')
-    ax.set_title(f'Altitude profile -- {n_cycles} ciclos completos, {n_runs} runs',
-                 fontsize=7)
+    ax.set_ylabel('Altitude z [m]', color='tab:blue')
+    ax.tick_params(axis='y', labelcolor='tab:blue')
     ax.grid(True, linestyle=':', alpha=0.4)
+    ax.set_xlim(grid[0], grid[-1])
+
+    ax2 = ax.twinx()
+    ax2.plot(grid, vz_mean, color='tab:orange', linewidth=0.9, alpha=0.8)
+    ax2.set_ylabel(r'Mean $v_z$ [m/s]', color='tab:orange')
+    ax2.tick_params(axis='y', labelcolor='tab:orange')
+
+    ax.legend(fontsize=6.5, loc='upper left')
     fig.tight_layout()
     fig.savefig(os.path.join(OUT_DIR, 'fig2_altitude_profile.pdf'))
     fig.savefig(os.path.join(OUT_DIR, 'fig2_altitude_profile.png'), dpi=300)
@@ -225,24 +306,24 @@ def main():
         useg = [(t - t0, u) for t, u in example_motor if t0 - 5 <= t <= t0 + 5]
         if vseg:
             vt, vv = zip(*vseg)
-            axv.plot(vt, vv, color='tab:blue', linewidth=0.8)
-        axv.axhline(0.20, color='gray', linestyle='--', linewidth=0.6, label='tau_sigma')
-        axv.axvline(0, color='tab:green', linestyle='--', linewidth=0.8, label='touchdown')
+            axv.plot(vt, vv, color='tab:blue', linewidth=1.2)
+        axv.axhline(0.20, color='gray', linestyle='--', linewidth=1.0,
+                    label=r'$\tau_\sigma$')
+        axv.axvline(0, color='tab:green', linestyle='--', linewidth=1.2, label='touchdown')
         axv.axvline(example_cycle['detect_t'] - t0, color='tab:red', linestyle='--',
-                    linewidth=0.8, label='detect')
-        axv.set_ylabel('var(az)', fontsize=7)
-        axv.legend(fontsize=5.5)
+                    linewidth=1.2, label='detect')
+        axv.set_ylabel(r'$\sigma^2_{a_z}$ [m$^2$/s$^4$]', fontsize=9)
+        axv.legend(fontsize=7)
         if useg:
             ut, uu = zip(*useg)
-            axu.plot(ut, uu, color='tab:orange', linewidth=0.8)
-        axu.axhline(0.30, color='gray', linestyle='--', linewidth=0.6)
-        axu.axvline(0, color='tab:green', linestyle='--', linewidth=0.8)
+            axu.plot(ut, uu, color='tab:orange', linewidth=1.2)
+        axu.axhline(0.30, color='gray', linestyle='--', linewidth=1.0, label=r'$\tau_u$')
+        axu.axvline(0, color='tab:green', linestyle='--', linewidth=1.2)
         axu.axvline(example_cycle['detect_t'] - t0, color='tab:red', linestyle='--',
-                    linewidth=0.8)
-        axu.set_ylabel('u_mean', fontsize=7)
+                    linewidth=1.2)
+        axu.set_ylabel(r'$\bar{u}$', fontsize=9)
+        axu.legend(fontsize=7)
         axu.set_xlabel('Time since touchdown [s]')
-        fig.suptitle(f'Detection signals -- exemplo real ({example_cycle["run"]})',
-                     fontsize=7)
         fig.tight_layout()
         fig.savefig(os.path.join(OUT_DIR, 'fig3_detection_signals.pdf'))
         fig.savefig(os.path.join(OUT_DIR, 'fig3_detection_signals.png'), dpi=300)

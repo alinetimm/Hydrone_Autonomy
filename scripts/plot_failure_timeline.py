@@ -41,7 +41,7 @@ MAVLINK_LOG = os.path.join(RUN_DIR, 'native_land_detector_disabled_test',
                            'mavlink_ground_truth.log')
 OUT_DIR = os.path.expanduser('~/hydrone_ws/results')
 
-plt.rcParams.update({'font.size': 8, 'font.family': 'sans-serif'})
+plt.rcParams.update({'font.size': 9, 'font.family': 'sans-serif'})
 
 
 def _read_csv(name):
@@ -188,66 +188,78 @@ def main():
     # ultimo timestamp com dado real em qualquer um dos 4 CSVs desta run
     last_sample_abs = max(float(land_rows[-1][0]), float(armed_rows[-1][0]))
     frozen_duration = last_sample_abs - t_arm - frozen_from
+    XLIM = (-1, 25)
 
-    fig, axes = plt.subplots(4, 1, sharex=True,
-                              figsize=(8.5 / 2.54, 10.0 / 2.54))
-    ax1, ax2, ax3, ax4 = axes
+    fig, axes = plt.subplots(3, 1, sharex=True,
+                              figsize=(8.5 / 2.54, 8.5 / 2.54))
+    ax1, ax2, ax3 = axes
 
     ax1.step(fsm_t_plot, fsm_y_plot, where='post', color='k')
     ax1.set_yticks(list(fsm_levels.values()))
-    ax1.set_yticklabels(list(fsm_levels.keys()), fontsize=6)
-    ax1.set_ylabel('FSM\n(nosso lado)', fontsize=7)
+    ax1.set_yticklabels(list(fsm_levels.keys()), fontsize=7)
+    ax1.set_ylabel('FSM state', fontsize=9)
 
     ax2.step(landed_t, landed_y, where='post', color='tab:purple')
     ax2.set_yticks(list(landed_levels.values()))
-    ax2.set_yticklabels(list(landed_levels.keys()), fontsize=6)
-    ax2.set_ylabel('ArduPilot\nlanded_state', fontsize=7)
+    ax2.set_yticklabels(list(landed_levels.keys()), fontsize=7)
+    ax2.set_ylabel('ArduPilot\nlanded_state', fontsize=9)
+    # evidencia central: apos o touchdown fisico real, landed_state deveria
+    # cair para ON_GROUND -- na janela congelada ele nunca faz isso (fica
+    # preso em IN_AIR), que e exatamente o bug documentado neste teste.
+    ax2.axvspan(touchdown_t, XLIM[1], color='red', alpha=0.15, linewidth=0,
+                zorder=0)
 
-    ax3.step(land_t, land_v, where='post', color='tab:blue', label='land_detected (nosso)')
-    ax3.step(armed_t, armed_v, where='post', color='tab:red', label='armed (ArduPilot real)')
+    ax3.step(land_t, land_v, where='post', color='tab:blue', linewidth=1.2,
+              label='land_detected (ours)')
+    ax3.step(armed_t, armed_v, where='post', color='tab:red', linewidth=2.2,
+              label='armed (ArduPilot ground truth)')
     ax3.set_yticks([0, 1])
-    ax3.set_yticklabels(['0', '1'], fontsize=6)
-    ax3.set_ylabel('land_detected\n/ armed', fontsize=7)
+    ax3.set_yticklabels(['0', '1'], fontsize=7)
+    ax3.set_ylabel('land_detected\n/ armed', fontsize=9)
     # janela livre real (land_detected=0, armed=1) e entre o fim do flicker
     # inicial (~t=3) e o pouso real (t=19.18) -- anota direto na linha em
     # vez de caixa de legenda, que nesta largura de 8.5cm sempre colide
-    # com o rotulo do eixo y.
-    ax3.text(9, 1.08, 'armed', color='tab:red', fontsize=6, ha='center')
-    ax3.text(9, -0.22, 'land_detected', color='tab:blue', fontsize=6, ha='center')
+    # com o rotulo do eixo y. armed em negrito/vermelho grosso: e a linha
+    # que o olho deve seguir (ArduPilot recusa o desarme real).
+    ax3.text(9, 1.08, 'armed', color='tab:red', fontsize=7, ha='center',
+              fontweight='bold')
+    ax3.text(9, -0.22, 'land_detected', color='tab:blue', fontsize=7, ha='center')
     ax3.set_ylim(-0.35, 1.3)
 
-    # --- Subplot 4: marcadores numerados (evita sobrepor texto -- os 5
-    # eventos reais ocorrem numa janela de ~2.5s, texto inline colidiria) ---
-    # eventos 2,3,4 ocorrem a ~0.02s um do outro (quase simultaneos de
-    # verdade -- essa e a evidencia) e ficariam ilegiveis empilhados na
-    # mesma altura; escalona verticalmente em cascata por indice.
-    ax4.set_ylim(0, 1)
-    ax4.set_yticks([])
-    n = len(events)
-    for i, (t, label, color) in enumerate(events):
-        y = 0.90 - i * (0.75 / (n - 1))
-        ax4.plot(t, y, marker='v', color=color, markersize=5, clip_on=False)
-        ax4.text(t + 0.3, y, str(i + 1), color=color, fontsize=6, va='center',
-                  fontweight='bold')
-    ax4.set_ylabel('Eventos', fontsize=7)
     key_lines = '\n'.join(f'{i + 1}: {label}  (t={t:.2f}s)'
                            for i, (t, label, _) in enumerate(events))
+
+    # rotulos dos eventos (so o numero -- a descricao completa esta na caixa
+    # de texto abaixo da figura) como texto rotacionado 90 graus no topo do
+    # subplot 1. 3 dos 5 eventos reais ocorrem a ~0.02s um do outro (quase
+    # simultaneos de verdade -- essa e a propria evidencia), entao a
+    # POSICAO DO ROTULO (nao a linha vertical, que fica no t real) e
+    # espacada por ordem de ocorrencia em vez de por tempo real, senao os
+    # 3 numeros ficariam ilegiveis empilhados no mesmo pixel.
+    LABEL_SPACING = 1.0
+    order = sorted(range(len(events)), key=lambda i: events[i][0])
+    base_t = events[order[0]][0]
+    label_x = {i: base_t + rank * LABEL_SPACING for rank, i in enumerate(order)}
+    for i, (t, label, color) in enumerate(events):
+        ax1.text(label_x[i], 1.03, str(i + 1), color=color, fontsize=7,
+                  fontweight='bold', ha='center', va='bottom', rotation=90,
+                  clip_on=False, transform=ax1.get_xaxis_transform())
 
     for ax in axes:
         for t, _, color in events:
             ax.axvline(t, color=color, linestyle='--', linewidth=0.6, alpha=0.6)
-        ax.set_xlim(-1, 25)
+        ax.set_xlim(*XLIM)
         ax.grid(True, linestyle=':', alpha=0.4)
 
-    axes[-1].set_xlabel('Time [s]', fontsize=7)
+    axes[-1].set_xlabel('Time [s]', fontsize=9)
 
-    fig.tight_layout(rect=(0, 0.19, 1, 1))
-    fig.text(0.02, 0.155, key_lines, ha='left', va='top', fontsize=5.5,
+    fig.tight_layout(rect=(0, 0.22, 1, 0.95))
+    fig.text(0.02, 0.185, key_lines, ha='left', va='top', fontsize=6.5,
               family='monospace')
     fig.text(0.5, 0.01,
               f'State frozen from t={frozen_from:.1f}s onward '
               f'(>{frozen_duration:.0f}s observed in this run\'s CSVs)',
-              ha='center', fontsize=5.5, style='italic')
+              ha='center', fontsize=6.5, style='italic')
     fig.savefig(os.path.join(OUT_DIR, 'fig_failure_timeline.pdf'))
     fig.savefig(os.path.join(OUT_DIR, 'fig_failure_timeline.png'), dpi=300)
     print(f'offset calibrado (mediana de 3 ancoras reais) = {offset:.4f}s')

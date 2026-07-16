@@ -166,7 +166,7 @@ cd ~/ardupilot/ArduCopter && sim_vehicle.py --console
 
 # Terminal 2: Supervisão (sempre com ROS_DOMAIN_ID dedicado)
 export ROS_DOMAIN_ID=77
-source /opt/ros/jazzy/setup.bash && source ~/hydrone_ws/install/setup.bash
+source /opt/ros/humble/setup.bash && source ~/hydrone_ws/install/setup.bash
 ros2 launch hydrone_bringup maneuver_sitl.launch.py
 ```
 
