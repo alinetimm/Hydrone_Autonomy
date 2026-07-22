@@ -10,6 +10,8 @@
   <exec_depend>ros2launch</exec_depend>
   <exec_depend>hydrone_maneuver</exec_depend>
   <exec_depend>hydrone_bridge_ardupilot</exec_depend>
+  <exec_depend>hydrone_maneuver_adapter</exec_depend>
+  <exec_depend>hydrone_mission</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
