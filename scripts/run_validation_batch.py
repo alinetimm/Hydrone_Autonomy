@@ -34,7 +34,7 @@ def _start_sitl(run_idx, log_dir=LOG_DIR):
         [MAVPROXY_BIN, '--daemon',
          '--master', 'tcp:127.0.0.1:5760', '--sitl', '127.0.0.1:5501',
          '--out', 'udp:127.0.0.1:14550'],
-        stdin=subprocess.DEVNULL, stdout=mp_log, stderr=subprocess.STDOUT,
+        cwd=log_dir, stdin=subprocess.DEVNULL, stdout=mp_log, stderr=subprocess.STDOUT,
         env={**os.environ, 'PATH': os.path.dirname(MAVPROXY_BIN) + os.pathsep + os.environ['PATH']})
     return ac, mp
 
