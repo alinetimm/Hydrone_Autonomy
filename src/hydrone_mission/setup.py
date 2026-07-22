@@ -14,13 +14,16 @@ setup(
     zip_safe=True,
     maintainer='aline',
     maintainer_email='alinetimm1510@gmail.com',
-    description='Camada 2 (futuro): FSM de missao multi-agente, nav server e frota.',
+    description='Camada 2: FSM de missao (Marco A, fase aerea), nav server, '
+                 'target stub e mission logger.',
     license='MIT',
     extras_require={'test': ['pytest']},
     entry_points={
         'console_scripts': [
-            'mission_planner = hydrone_mission.fsm_mission_planner:main',
+            'fsm_mission     = hydrone_mission.fsm_mission:main',
             'nav_server      = hydrone_mission.nav_action_server:main',
+            'target_stub     = hydrone_mission.target_stub:main',
+            'mission_logger  = hydrone_mission.mission_logger:main',
             'fleet           = hydrone_mission.vehicle_base:main',
         ],
     },
