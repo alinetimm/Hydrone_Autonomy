@@ -20,17 +20,22 @@ _LAUNCH_FILE = 'mission_sitl.launch.py'
 
 
 def _summarize_mission(run_dir):
+    """auto_start=True faz a missao reciclar (IDLE->...->IDLE->...), igual
+    ao ciclo continuo da Camada 1 -- por isso o veredito por sessao conta
+    ciclos completos (DISARM->IDLE) e abortos, em vez de exigir que a sessao
+    happen to termine exatamente em IDLE (o ultimo ciclo quase sempre fica
+    cortado pelo fim da janela da sessao, o que e esperado, nao uma falha)."""
     path = os.path.join(run_dir, 'mission_transitions.csv')
     if not os.path.isfile(path):
         return None
     with open(path) as f:
         rows = list(csv.reader(f))
     if len(rows) <= 1:
-        return {'transitions': 0, 'final_state': None, 'aborted': False}
+        return {'transitions': 0, 'complete_cycles': 0, 'aborts': 0}
     body = rows[1:]
-    final_state = body[-1][2]  # to_state
-    aborted = any(row[2] == 'ABORT' for row in body)
-    return {'transitions': len(body), 'final_state': final_state, 'aborted': aborted}
+    complete_cycles = sum(1 for row in body if row[2] == 'DISARM' and row[3] == 'IDLE')
+    aborts = sum(1 for row in body if row[3] == 'ABORT')
+    return {'transitions': len(body), 'complete_cycles': complete_cycles, 'aborts': aborts}
 
 
 def main():
@@ -38,9 +43,10 @@ def main():
           f'{SESSION_DURATION_S}s cada ===')
     batch_results = run_batch(N_RUNS, SESSION_DURATION_S, LOG_DIR, launch_file=_LAUNCH_FILE)
 
-    print(f'\n{"run":<22} {"transicoes":>10} {"final_state":>14} {"abortou":>8}')
-    print('-' * 58)
-    n_ok = 0
+    print(f'\n{"run":<22} {"transicoes":>10} {"ciclos_ok":>10} {"aborts":>7}')
+    print('-' * 53)
+    total_cycles = total_aborts = 0
+    n_sessions_ok = 0
     for run_idx, new_dirs in batch_results:
         if not new_dirs:
             print(f'{"(sessao " + str(run_idx) + ")":<22} {"FALHOU (sem dados)":>10}')
@@ -51,12 +57,14 @@ def main():
             if summary is None:
                 print(f'{name:<22} {"SEM mission_transitions.csv":>10}')
                 continue
-            ok = (not summary['aborted']) and summary['final_state'] == 'IDLE'
-            n_ok += int(ok)
+            total_cycles += summary['complete_cycles']
+            total_aborts += summary['aborts']
+            n_sessions_ok += int(summary['aborts'] == 0 and summary['complete_cycles'] > 0)
             print(f'{name:<22} {summary["transitions"]:>10} '
-                  f'{str(summary["final_state"]):>14} {str(summary["aborted"]):>8}')
+                  f'{summary["complete_cycles"]:>10} {summary["aborts"]:>7}')
 
-    print(f'\n{n_ok}/{N_RUNS} sessoes completaram a missao sem ABORT.')
+    print(f'\n{n_sessions_ok}/{N_RUNS} sessoes sem ABORT (>=1 ciclo completo).')
+    print(f'{total_cycles} ciclos de missao completos no total, {total_aborts} aborts.')
 
 
 if __name__ == '__main__':
