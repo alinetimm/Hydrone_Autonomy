@@ -1,0 +1,13 @@
+string maneuver        # TAKEOFF | HOVER | LAND | DISARM
+float64 target_alt
+float64 hover_s
+float64 timeout_s
+---
+bool success
+string terminal_state
+float64 elapsed_s
+string abort_reason
+---
+string current_state
+float64 altitude
+float64 elapsed_s
