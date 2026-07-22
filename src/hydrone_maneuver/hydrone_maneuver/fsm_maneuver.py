@@ -53,11 +53,15 @@ class FSMManeuver(Node):
         self.mode = ''
         self.land_detected = False
         self._t_hover_ini = None
+        self._start_cycle_requested = False
+        self._land_cmd_received = False
 
         self.create_subscription(Odometry, '/hydrone/odom', self._odom_cb, 20)
         self.create_subscription(Bool, '/hydrone/armed', self._armed_cb, 10)
         self.create_subscription(String, '/hydrone/mode', self._mode_cb, 10)
         self.create_subscription(Bool, '/hydrone/land_detected', self._land_cb, 10)
+        self.create_subscription(Bool, '/hydrone/cmd/start_cycle', self._start_cycle_cb, 10)
+        self.create_subscription(Bool, '/hydrone/cmd/land', self._cmd_land_signal_cb, 10)
 
         self.pub_setpoint = self.create_publisher(PoseStamped, '/hydrone/setpoint', 10)
         self.pub_arm = self.create_publisher(Bool, '/hydrone/cmd/arm', 10)
@@ -68,6 +72,7 @@ class FSMManeuver(Node):
 
         self.estado = Estado.DISARMED
         self._cmd_enviado = False
+        self.pub_state.publish(String(data=self.estado.name))
         self.timer = self.create_timer(0.1, self.tick)
         self.get_logger().info('FSM de manobra iniciada em DISARMED.')
 
@@ -86,6 +91,14 @@ class FSMManeuver(Node):
 
     def _land_cb(self, msg: Bool) -> None:
         self.land_detected = msg.data
+
+    def _start_cycle_cb(self, msg: Bool) -> None:
+        if msg.data:
+            self._start_cycle_requested = True
+
+    def _cmd_land_signal_cb(self, msg: Bool) -> None:
+        if msg.data and self.estado == Estado.HOVER:
+            self._land_cmd_received = True
 
     def _transicao(self, novo: Estado) -> None:
         self.get_logger().info(f'{self.estado.name} -> {novo.name}')
@@ -115,6 +128,9 @@ class FSMManeuver(Node):
         if self.estado == Estado.DISARMED:
             if self.auto_start:
                 self._transicao(Estado.PREFLIGHT)
+            elif self._start_cycle_requested:
+                self._start_cycle_requested = False
+                self._transicao(Estado.PREFLIGHT)
 
         elif self.estado == Estado.PREFLIGHT:
             if not self._cmd_enviado:
@@ -142,7 +158,11 @@ class FSMManeuver(Node):
 
         elif self.estado == Estado.HOVER:
             self._hold_setpoint(self.target_alt)
-            if self._t_hover_ini is not None and (now - self._t_hover_ini) >= self.hover_s:
+            if self.hover_s < 0:
+                if self._land_cmd_received:
+                    self._land_cmd_received = False
+                    self._transicao(Estado.LAND)
+            elif self._t_hover_ini is not None and (now - self._t_hover_ini) >= self.hover_s:
                 self._transicao(Estado.LAND)
 
         elif self.estado == Estado.LAND:
