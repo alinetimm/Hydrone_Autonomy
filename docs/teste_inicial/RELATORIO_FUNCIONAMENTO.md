@@ -2,6 +2,43 @@
 
 Gerado por make_relatorio_funcionamento.py, citando os CSVs em results/teste_inicial/. Fecha a fase offline do Teste Inicial.
 
+## Sumario de encerramento
+
+O Teste Inicial esta fechado. O objetivo era por a prova o detector de pouso em
+agua e decidir se ele e aplicavel ao veiculo. A resposta e medida, nao binaria.
+
+O detector de variancia congelado (`var(az)` + gate de motor) esta reprovado:
+nao separa voo de pos-toque no dado real.
+
+A feature de impacto redesenhada (`acc_dev_from_g_max`) foi posta a prova em 4
+transicoes de meio reais, todas da mesma campanha, todas descidas suaves com
+baques de instabilidade antes do corte de motor, que e o modo operacional do
+Hydrone. Placar: 1 acerto (`log_36_c2`, confianca media), 2 nao-deteccoes
+(`log_37_c1`, `log_36_c7`), 1 falso positivo com o veiculo no ar (`log_37_c2`,
+disparo 0.98 s antes do toque, motor em rampa ativa de correcao).
+
+Tres propriedades medidas sustentam o veredito. O limiar de deteccao varia mais
+de 9x entre pousos da mesma campanha. A razao sinal-ruido dos 4 pousos forma um
+continuo que atravessa a fronteira de deteccao, sem discriminante previo. O
+unico acerto aparente extra (`log_37_c2`) era artefato de janela de ruido, some
+com a janela natural (SNR = 1.0).
+
+Veredito: a deteccao inercial e insegura como fonte unica de toque na agua no
+regime suave de transicao. Nao so perde toques, como pode disparar com o veiculo
+no ar, o que num laco fechado desarma o veiculo antes da agua. O sensor fisico
+de contato e requisito de seguranca, documentado em
+`ARQUITETURA_DETECCAO_TOQUE_FUSAO.md`.
+
+Limites desta fase, mantidos: 4 pousos = 1 campanha, 1 dia, 1 condicao
+(consistencia, nao replicacao entre sessoes); referencia de toque e
+altitude+motor, nao a independente (video/rangefinder/molhamento), reservada
+para a fase de agua controlada; de-risco offline, nao prova. O falso positivo no
+ar foi comprovado em 1 pouso pelo sinal de motor, o que desqualifica o detector
+como fonte unica de seguranca, mas nao quantifica uma taxa.
+
+Proxima frente: validacao do sensor de profundidade como detector de entrada na
+agua, usando os 16 logs ArduSub da mesma campanha (analise separada).
+
 ## 1. Sumario executivo
 
 Tres conclusoes, cada uma com o numero real que a sustenta:
@@ -165,7 +202,65 @@ redundancia dentro do envelope acima, nao como deteccao primaria.
 - De-risco offline, nao prova. Toda conclusao aqui e evidencia para reduzir risco
   antes da fase fisica, nao substituto dela.
 
-## 7. Indice de figuras
+## 7. Re-teste com amostra expandida (4 transicoes suaves, mesma campanha)
+
+**Natureza da amostra**: os 4 ciclos de agua abaixo sao TODOS da mesma campanha, mesmo dia, mesma condicao operacional (descida suave passando pela agua). Isto e CONSISTENCIA dentro de uma campanha, NAO replicacao entre sessoes independentes -- nao generaliza para outro estado de mar, outro dia ou outra condicao. O ganho real da expansao sao os 2 ciclos novos de log_36 (c2, c7); log_37 (c1, c2) ja era o par original do Teste Inicial. A amostra de agua dobra de 2 para 4 ciclos, nao de 2 para uma duzia.
+
+| ciclo | confianca (classificacao agua) | limiar por-ciclo (P99 voo) | pico do toque | SNR | separa do ruido? | toque e o maior pico do ciclo? | latencia |
+|---|---|---|---|---|---|---|---|
+| log_37_c1 | alta | 31.418 | 7.843 | 0.25 | nao | nao | N/A (nao separa) |
+| log_37_c2 | confirmada | 3.431 | 4.609 | 1.34 | SIM | SIM | -0.98s |
+| log_36_c7 | alta | 3.869 | 2.996 | 0.77 | nao | nao | N/A (nao separa) |
+| log_36_c2 | MEDIA | 3.727 | 4.057 | 1.09 | SIM | SIM | 0.04s |
+
+**3a.** 2/4 ciclos separam o pico do toque do proprio ruido de voo (SNR>1, limiar P99 do proprio voo); 2/4 nao separam.
+
+**3b.** Limiar por-ciclo varia entre 3.431 e 31.418 m/s^2 entre os 4 -- razao de **9.16x** ATE dentro da mesma campanha/condicao. Controlar o dia/condicao nao torna o limiar previsivel.
+
+**3c.** Em 2/4 ciclos o toque e o MAIOR pico do ciclo; em 2/4 ha um pico de voo maior que o do toque (o problema de log_37_c1 se repete/nao se repete nos demais, ver tabela acima).
+
+**3d.** Latencia nos ciclos onde separa: log_37_c2=-0.98s, log_36_c2=0.04s (t_disparo - touchdown_ref; negativo = dispara antes do assentamento medido por altitude+motor, fisicamente esperado, ver check_firing() em make_results_impact.py).
+
+### 7.1 Verificacao pontual: o disparo de log_37_c2 e falso positivo no ar, nao acerto na agua
+
+A latencia negativa de log_37_c2 (-0.98s, disparo ANTES do touchdown_ref) motivou uma checagem dedicada
+(`make_f10_verificacao_c2.py`, mesmo harness da Tarefa 3, Figura F10): perto da agua ha um TREM de baques
+de instabilidade (visivel no \|Acc\|-g cru, F10) antes dos motores desligarem, e o toque em si nao e
+necessariamente o maior baque desse trem. Duas evidencias, ambas do harness:
+
+1. **Sinal de motor no instante do disparo**: em t_fire=308.737s o motor esta EM 0.268 e SUBINDO para um
+   pico de correcao de 0.596 em t=309.418s (+0.68s depois) -- so DEPOIS o motor cai e sustenta o patamar
+   baixo e constante (~0.265) que ancora t_ref=309.718s ate o desarme. Ou seja, t_fire cai durante uma
+   rampa ATIVA de correcao do motor, nao no patamar assentado que a propria referencia altitude+motor usa
+   para definir "toque". BARO nao serve de arbitro aqui (deriva continua ja documentada em
+   `touchdown_ref_altmotor.py`) e CRt fica dentro da propria banda de ruido nos tres instantes (t_fire,
+   t_ref, t_disarme) -- nenhuma descida forte detectavel por CRt nesta janela de 4.9s.
+2. **Robustez do limiar**: com a janela de voo PADRAO da Tarefa 3 (t_arme+2.0s ate t_ref-1.0s, n=25
+   amostras), o disparo sobrevive a P95/P99/P99.5 (limiar identico nos tres, 3.431). Mas com uma janela de
+   voo MAIS AMPLA e mais natural (toda amostra entre t_arme e t_ref, sem excluir a propria janela de 1s
+   que contem o pico que dispara -- o que uma checagem independente faria por padrao), o limiar em
+   qualquer um dos 3 percentis EMPATA EXATAMENTE com o pico do toque (SNR=1.000) e o disparo desaparece.
+   Isso reproduz a checagem independente da usuaria e mostra que a "separacao" de c2 na Tarefa 3 depende
+   inteiramente de uma escolha metodologica especifica (excluir REGIME_GAP_S=1s antes de t_ref do calculo
+   do limiar), nao de uma folga real de sinal-ruido.
+
+**Conclusao**: o disparo de log_37_c2 e melhor lido como um FALSO POSITIVO sobre um baque de instabilidade
+pre-toque (veiculo ainda reagindo/instavel no ar), nao um acerto no toque na agua. A chamada se apoia no
+sinal de motor (mesmo tipo de sinal que a propria referencia usa) e na fragilidade do limiar -- nao ha
+confirmacao independente limpa de altitude (BARO nao confiavel, CRt inconclusivo nesta janela curta), o que
+fica registrado como limite desta verificacao.
+
+**VEREDITO REVISADO:** contando log_37_c2 como falso positivo (nao acerto), o placar real nas 4 transicoes
+suaves da mesma campanha e **1 acerto (log_36_c2, +0.04s, confianca MEDIA), 2 nao-deteccoes (log_37_c1,
+log_36_c7) e 1 FALSO POSITIVO no ar (log_37_c2)**. Isso ENDURECE a nao-viabilidade medida na Secao 5: o
+detector inercial nao so perde toques reais, como pode disparar sobre instabilidade em pleno ar antes do
+veiculo alcancar a agua -- reforca, e nao apenas mantem, a decisao de migrar a deteccao de toque para
+sensor fisico de contato. O placar bruto da tabela acima (2/4 separam pela definicao padrao do harness) fica
+mantido como o numero literal da Tarefa 3; esta secao registra a leitura fisica mais provavel por cima dele.
+
+**Ressalvas obrigatorias**: 4 ciclos = 1 campanha / 1 dia / 1 condicao -- consistencia, nao replicacao entre sessoes; NAO generaliza para outro estado de mar. log_36_c2 entra com confianca MEDIA na classificacao agua/solo da Tarefa 2 (o sinal de decaimento do transiente apontou solo; os sinais de LDET e atitude apontaram agua) -- qualquer leitura deste ciclo deve carregar essa ressalva. A referencia de toque ainda e altitude+motor (`touchdown_ref_altmotor.py`), nao uma fonte independente no nivel de video/rangefinder/sensor de molhamento -- essas ficam para a agua controlada. De-risco offline, nao prova.
+
+## 8. Indice de figuras
 
 | Figura | Leitura |
 |---|---|
@@ -177,3 +272,6 @@ redundancia dentro do envelope acima, nao como deteccao primaria.
 | F5_envelope_estado_mar.pdf | SINTETICO -- taxa de falso positivo da Etapa A contra amplitude de onda sintetica, agua vs solo. |
 | F6_criterios_assentamento.pdf | Latencia de confirmacao B1/B2/B3 por ciclo, e serie de oscilacao de atitude com o instante de confirmacao do B3 em log_37_c2. |
 | F7_sensibilidade_janela.pdf | Latencia com janela de 40 amostras fixas vs 0.8s convertido pela taxa real, delta anotado. |
+| F8_picos_pouso_vs_ruido_log_37_c1.pdf (principal) / _c2.pdf (contraste) | Todos os picos locais de \|Acc\|-g circulados, o do pouso (referencia altitude+motor) destacado em vermelho. Em c1 o maior pico inercial do ciclo (~31 m/s^2 de desvio de g, transiente de voo em t~224s) NAO e o pouso (~7.8 m/s^2, t~247.4s) -- ilustra por que um detector por amplitude falha nesse ciclo. c2 e o contraste onde o pico do pouso e de fato o maior. |
+| F9_sobreposicao_4_transicoes.pdf | Sobreposicao das 4 transicoes suaves de agua (MESMA campanha, mesmo dia) alinhadas no touchdown_ref, com o limiar por-ciclo (P99 do proprio voo) marcado em cada uma. log_37_c1 e log_36_c7 ficam abaixo do proprio limiar no toque (nao separam); log_37_c2 e log_36_c2 ficam perto/acima (separam) -- mostra que a fronteira de deteccao passa DENTRO do regime suave, nao entre "suave" e "firme". log_36_c2 (confianca MEDIA) em estilo tracejado distinto. |
+| F10_c2_verificacao_latencia.pdf | Verificacao pontual (Secao 7.1): ultimos ~4s de log_37_c2, \|Acc\|-g cru mostrando o trem de baques de instabilidade perto da agua, feature+limiar, e motor_mean num painel abaixo. t_fire cai num baque isolado, ANTES da rampa de correcao do motor que so assenta no patamar baixo em t_ref -- evidencia de que o disparo e falso positivo no ar, nao o toque na agua. |

@@ -1,0 +1,22 @@
+log_id,ciclo_idx,t_arme,t_disarme,dur_s,excursao_baro_m,fs_hz,eh_voo_real,t_touchdown_ref,ref_confianca,motivo_descarte,log_path
+log_31,c1,44.051268,50.351236,6.299968,1.5348434448242188,24.990628514304692,False,,,dur_s=6.30<8.0; excursao_baro_m=1.53<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_31_UnknownDate.bin
+log_34,c1,95.79153199999999,171.59149599999998,75.79996399999999,3.2696075439453125,25.00062501562879,False,,,excursao_baro_m=3.27<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_34_UnknownDate.bin
+log_36,c1,692.7397229999999,696.5396509999999,3.7999280000000226,6.8447265625,25.01125506477348,False,,,dur_s=3.80<8.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c2,706.4397379999999,726.9396439999999,20.49990600000001,8.955734252929688,25.000625015646552,True,726.7424639999999,low,,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c3,742.839697,751.0845909999999,8.244893999999931,2.513824462890625,25.004375765770703,False,,,excursao_baro_m=2.51<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c4,780.4397849999999,785.0395679999999,4.599783000000002,6.97698974609375,24.99999999998721,False,,,dur_s=4.60<8.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c5,801.839674,805.539637,3.699963000000025,2.219818115234375,25.002500250041432,False,,,dur_s=3.70<8.0; excursao_baro_m=2.22<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c6,816.439745,819.739639,3.2998939999999948,1.437713623046875,25.006251562897685,False,,,dur_s=3.30<8.0; excursao_baro_m=1.44<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c7,823.039723,855.639648,32.599924999999985,7.688507080078125,24.998750062487243,True,854.742389,low,,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c8,904.9396529999999,911.739613,6.7999600000000555,35.099212646484375,24.997500249933005,False,,,dur_s=6.80<8.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c9,933.039677,934.2395819999999,1.1999049999999443,1.3936309814453125,25.003750562597663,False,,,dur_s=1.20<8.0; excursao_baro_m=1.39<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c10,965.0396959999999,965.939637,0.8999410000000125,1.9934234619140625,25.01500900538809,False,,,dur_s=0.90<8.0; excursao_baro_m=1.99<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_36,c11,970.039714,972.239618,2.199903999999947,18.366958618164062,25.016886398298972,False,,,dur_s=2.20<8.0,/home/aline/Hydrone_Autonomy/data/logs/log_36_UnknownDate.bin
+log_37,c1,207.81507499999998,248.215018,40.39994300000001,14.422342300415039,25.01751225857732,True,247.51789,low,,/home/aline/Hydrone_Autonomy/data/logs/log_37_UnknownDate.bin
+log_37,c2,305.715033,310.61499,4.899956999999972,12.925615310668945,25.00937851694292,False,,,dur_s=4.90<8.0,/home/aline/Hydrone_Autonomy/data/logs/log_37_UnknownDate.bin
+log_37,c3,356.315071,374.714995,18.399924,8.365194320678711,25.020642029680683,True,373.717981,high,,/home/aline/Hydrone_Autonomy/data/logs/log_37_UnknownDate.bin
+log_38,c1,144.062346,160.36228,16.299934000000007,7.5977325439453125,25.001250062504944,True,158.665426,high,,/home/aline/Hydrone_Autonomy/data/logs/log_38_UnknownDate.bin
+log_40,c1,110.07939499999999,123.07932799999999,12.999932999999999,6.45098876953125,24.986881887007467,True,122.98186,high,,/home/aline/Hydrone_Autonomy/data/logs/log_40_UnknownDate.bin
+log_40,c2,137.679385,142.479275,4.799890000000005,1.4701423645019531,24.988130637946405,False,,,dur_s=4.80<8.0; excursao_baro_m=1.47<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_40_UnknownDate.bin
+log_40,c3,157.77937599999998,161.179315,3.3999390000000176,1.4583854675292969,24.978144123889628,False,,,dur_s=3.40<8.0; excursao_baro_m=1.46<5.0,/home/aline/Hydrone_Autonomy/data/logs/log_40_UnknownDate.bin
+log_40,c4,168.17936799999998,185.379292,17.19992400000001,8.279830932617188,24.990628514318008,True,184.48208599999998,low,,/home/aline/Hydrone_Autonomy/data/logs/log_40_UnknownDate.bin
