@@ -1,32 +1,3 @@
-"""Figura de timeline do teste "LAND_DETECTOR nativo desabilitado".
-
-FONTE DOS DADOS (real, não reconstruída da tabela do .md):
-  - Run: ~/hydrone_ws/data/run_20260713_105026/  (teste executado em 2026-07-13)
-    -> fsm_transitions.csv, land_det.csv, armed.csv, mode.csv, odom.csv
-       são os CSVs reais gravados pelo data_logger.py durante o teste.
-  - Estado interno do ArduPilot (EXTENDED_SYS_STATE.landed_state, COMMAND_ACK),
-    que NAO faz parte do contrato /hydrone/* e portanto nao tem CSV do
-    data_logger: vem do log bruto de um segundo cliente MAVLink conectado em
-    paralelo a ponte durante o mesmo teste, salvo em
-    ~/hydrone_ws/data/run_20260713_105026/native_land_detector_disabled_test/
-    mavlink_ground_truth.log (formato: "<t_relativo_ao_script> <EVENTO> <detalhes>").
-    Esse arquivo e dado bruto real, nao e transcrito a mao do .md.
-
-  O relatorio correspondente esta em
-  ~/Hydrone_Autonomy/tuning/NATIVE_LAND_DETECTOR_DISABLED_TEST.md (e copia
-  espelhada em ~/hydrone_ws/tuning/). Este script nao le o .md; ele le os
-  CSVs e o log bruto diretamente e portanto serve tambem como checagem
-  independente da tabela do relatorio (ver função `_sanity_check_against_report`).
-
-Patch usado no teste: uma linha em ArduCopter/land_detector.cpp
-(`if (false && ...)`) para forçar o detector nativo a nunca disparar —
-NAO existe parametro `LAND_TYPE` no firmware para isso. O patch foi uma
-edicao local NAO commitada (nunca virou commit no repo ArduPilot) e foi
-revertida via `git checkout --` ao final do teste; nao ha hash de commit
-para citar. Base do ArduCopter: SITL V4.6.3, commit 92b0cd78.
-
-Data do teste: 2026-07-13.
-"""
 import csv
 import os
 import re
@@ -156,13 +127,7 @@ def main():
     # --- eventos-chave (todos de dado real, nao do .md) ---
     touchdown_t = rel_mav(next(t for t, e, r in mav_events
                                 if e == 'STATUSTEXT' and 'Hit ground' in r))
-    # land_det.csv tem um flicker transitorio 0/1 logo apos armar (motor
-    # ainda subindo do idle -- ja documentado no TUNING_REPORT.md como bug
-    # de latch, corrigido em nivel/continuo mas o flicker inicial pontual
-    # continua acontecendo por ~2s). A deteccao REAL do pouso e a ULTIMA
-    # transicao 0->1 da serie -- depois dela o valor nunca mais volta a 0
-    # (confirmado: e o unico 0->1 que nao e seguido por nenhum 1->0 no resto
-    # do CSV). Pegar "o primeiro 1 apos o arm" pegaria o flicker, nao o pouso.
+
     land_transitions = []
     prev_v = None
     for t, v in land_rows:
