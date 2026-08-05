@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>hydrone_maneuver_adapter</name>
+  <version>0.0.0</version>
+  <description>Adaptador da Camada 2: expoe a Action ExecuteManeuver sobre o
+    contrato de topicos da Camada 1 (fsm_maneuver congelada roda inerte,
+    auto_start=False). Nao importa hydrone_maneuver.</description>
+  <maintainer email="alinetimm1510@gmail.com">aline</maintainer>
+  <license>MIT</license>
+
+  <depend>rclpy</depend>
+  <depend>hydrone_core</depend>
+  <depend>hydrone_interfaces</depend>
+  <depend>nav_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

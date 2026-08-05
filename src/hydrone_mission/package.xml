@@ -3,14 +3,17 @@
 <package format="3">
   <name>hydrone_mission</name>
   <version>0.0.0</version>
-  <description>Camada 2 (futuro): FSM de missao multi-agente.</description>
+  <description>Camada 2: FSM de missao (Marco A, fase aerea), nav server, target stub e mission logger.</description>
   <maintainer email="alinetimm1510@gmail.com">aline</maintainer>
   <license>MIT</license>
 
   <depend>rclpy</depend>
+  <depend>hydrone_core</depend>
   <depend>hydrone_interfaces</depend>
   <depend>nav_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <exec_depend>python3-numpy</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

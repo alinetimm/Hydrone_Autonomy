@@ -1,10 +1,12 @@
 float64 target_x
 float64 target_y
 float64 target_z
+float64 timeout_s
 ---
 bool path_is_done
 float64 final_x
 float64 final_y
 float64 final_z
+string abort_reason
 ---
 float64 distance_remaining
